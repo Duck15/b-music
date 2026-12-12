@@ -1,10 +1,13 @@
 #include "Notifications.h"
 #include "ui/imgui/panel/Icon.h"
+#include "NewUi.h"
 #include "UiCommon.h"
+#include "UiCursor.h"
 #include "UiFont.h"
 #include "UiRender.h"
 #include "UiTheme.h"
 #include "../gl/ShaderUtil.h"
+#include "../overlay/UiOverlays.h"
 
 #include <chrono>
 #include <cmath>
@@ -28,6 +31,10 @@ namespace Notifications {
         constexpr float BOTTOM = 16.0f;
         constexpr float MARGIN = 6.0f;
         constexpr float TEXT_SIZE = 10.5f;
+        constexpr float LABEL_GAP = 10.0f;
+        constexpr float LABEL_PAD = 6.0f;
+        constexpr float LABEL_INSET = 4.0f;
+        constexpr long long AFTER_MS = 1600;
         constexpr long long FOREVER = std::numeric_limits<long long>::max() / 4;
         const char32_t BRAILLE[] = {0x280B, 0x2819, 0x2839, 0x2838, 0x283C, 0x2834, 0x2826, 0x2827, 0x2807, 0x280F};
 
@@ -44,6 +51,10 @@ namespace Notifications {
             float shownW = std::numeric_limits<float>::quiet_NaN();
             std::string id;
             bool live = false;
+            std::string label;
+            std::string after;
+            std::function<void()> run;
+            float hover = 0.0f;
         };
 
         std::vector<Item> items;
@@ -66,6 +77,15 @@ namespace Notifications {
                 content += UiFont::width(Ui::encode(BRAILLE[0]) + " ", UiFont::MONO, TEXT_SIZE);
             }
             return content + 28.0f + 12.0f;
+        }
+
+        float labelWidth(const std::string& label) {
+            return UiFont::width(label, UiFont::MONO, TEXT_SIZE) + LABEL_PAD * 2.0f;
+        }
+
+        float widthOf(const Item& item) {
+            float width = widthOf(item.text, item.live);
+            return item.label.empty() ? width : width + LABEL_GAP + labelWidth(item.label) - LABEL_INSET;
         }
 
         float easeOutExpo(float t) {
@@ -156,6 +176,7 @@ namespace Notifications {
 
         void renderItems(float screenW, float screenH, float inset, bool top, float topInset) {
             long long now = nowMs();
+            std::function<void()> chosen;
             long long elapsed = lastUpdate == 0 ? 16 : std::min(100LL, now - lastUpdate);
             lastUpdate = now;
             float yLerp = 1.0f - (float) std::exp(-elapsed * 0.018);
@@ -243,13 +264,54 @@ namespace Notifications {
                         drawText(newTail, tailX, cy + (1.0f - t) * 6.5f, opacity * t);
                     }
                 }
+                if (!item.label.empty()) {
+                    float pillW = labelWidth(item.label);
+                    float pillX = drawX + w - 8.0f - pillW;
+                    float pillY = cy + LABEL_INSET;
+                    float pillH = HEIGHT - LABEL_INSET * 2.0f;
+                    bool usable = opacity > 0.6f && age <= ENTER_MS + hold;
+                    UiOverlays::mark(pillX * SCALE, pillY * SCALE, pillW * SCALE, pillH * SCALE);
+                    bool hovered = usable && NewUi::hit(pillX * SCALE, pillY * SCALE, pillW * SCALE, pillH * SCALE);
+                    item.hover += ((hovered ? 1.0f : 0.0f) - item.hover) * wLerp;
+                    UiRender::roundRect(pillX, pillY, pillW, pillH, 4.0f,
+                                        withAlpha(UiTheme::toastText(), opacity * (0.16f + 0.14f * item.hover)));
+                    drawText(item.label, pillX + LABEL_PAD, cy, opacity);
+                    if (hovered) {
+                        UiCursor::hand();
+                    }
+                    if (usable && NewUi::click(pillX * SCALE, pillY * SCALE, pillW * SCALE, pillH * SCALE)) {
+                        chosen = std::move(item.run);
+                        item.run = nullptr;
+                        item.label.clear();
+                        if (!item.after.empty()) {
+                            retarget(item, item.text, item.after);
+                            item.text = item.after;
+                            item.style = DONE;
+                        }
+                        item.width = widthOf(item);
+                        item.born = now - ENTER_MS;
+                        item.duration = AFTER_MS;
+                    }
+                }
                 UiRender::unscissor();
+            }
+            if (chosen) {
+                chosen();
             }
         }
     }
 
     void add(const Style& style, const std::string& text, long long durationMs) {
         push(style, text, durationMs, std::string(), false);
+    }
+
+    void offer(const Style& style, const std::string& text, const std::string& label, const std::string& after,
+               std::function<void()> run, long long durationMs) {
+        Item& item = push(style, text, durationMs, std::string(), false);
+        item.label = label;
+        item.after = after;
+        item.run = std::move(run);
+        item.width = widthOf(item);
     }
 
     void keyed(const std::string& key, const Style& style, const std::string& text, long long durationMs) {

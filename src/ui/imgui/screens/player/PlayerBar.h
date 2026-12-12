@@ -12,6 +12,8 @@ namespace PlayerBar {
     bool visible();
     bool docked();
     void setDocked(bool value);
+    bool coverTint();
+    void setCoverTint(bool value);
     float reserved();
     float top();
     void draw();

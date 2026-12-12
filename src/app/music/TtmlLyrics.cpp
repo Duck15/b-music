@@ -431,6 +431,8 @@ namespace TtmlLyrics {
                 for (auto& word : background.list) {
                     line.dynamic_lyric.push_back(std::move(word));
                 }
+            } else {
+                line.background_dynamic_lyric = background.list;
             }
             std::string key = p->attr("key");
             line.translated_lyric = trim(translation);

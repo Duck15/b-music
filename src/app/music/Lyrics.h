@@ -25,6 +25,7 @@ namespace Lyrics {
         bool credit = false;
         bool duet = false;
         std::string background;
+        std::vector<Word> backgroundWords;
     };
 
     void poll();

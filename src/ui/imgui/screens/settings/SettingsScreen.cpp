@@ -16,6 +16,7 @@
 #include "ui/imgui/panel/UiTheme.h"
 #include "ui/imgui/panel/UiWidgets.h"
 #include "ui/imgui/screens/lyrics/DesktopLyrics.h"
+#include "ui/imgui/screens/lyrics/LyricsView.h"
 #include "ui/imgui/screens/player/PlayerBar.h"
 #include "ui/imgui/screens/shell/Appearance.h"
 #include "ui/imgui/screens/shell/FileDialog.h"
@@ -173,6 +174,14 @@ namespace SettingsScreen {
         }
 
         void lyricsRows(float y, bool blocked) {
+            Page::label("歌词显示模式", y);
+            select("settings#lyricMode",
+                   ModeBinding::mapped<bool>(
+                           "settings#lyricMode", [] { return LyricsView::motion(); },
+                           [](bool on) { LyricsView::setMotion(on); }, {{false, "滚动"}, {true, "动态"}}),
+                   y, blocked);
+            y += Page::ROW_H;
+
             Page::label("显示歌词翻译", y);
             toggle(
                     "settings#translation", [] { return configFlag("lyricTranslation", true); },
@@ -222,6 +231,12 @@ namespace SettingsScreen {
             toggle(
                     "settings#desktopLocked", [] { return DesktopLyrics::locked(); },
                     [](bool on) { DesktopLyrics::setLocked(on); }, y, blocked);
+            y += Page::ROW_H;
+
+            Page::label("全屏时隐藏桌面歌词", y);
+            toggle(
+                    "settings#desktopYield", [] { return DesktopLyrics::hiddenOnFullscreen(); },
+                    [](bool on) { DesktopLyrics::setHiddenOnFullscreen(on); }, y, blocked);
         }
 
         void networkRows(float y, bool blocked) {
@@ -312,7 +327,7 @@ namespace SettingsScreen {
                            [](Downloads::Grouping value) { Downloads::setGrouping(value); },
                            {{Downloads::Grouping::None, "关闭"},
                             {Downloads::Grouping::Artist, "按歌手分"},
-                            {Downloads::Grouping::ArtistAlbum, "按歌手\\专辑分"}}),
+                            {Downloads::Grouping::ArtistAlbum, "按歌手和专辑分"}}),
                    y, blocked);
         }
 
@@ -373,6 +388,12 @@ namespace SettingsScreen {
                    y, blocked);
             y += Page::ROW_H;
 
+            Page::label("播放栏颜色跟随封面", y);
+            toggle(
+                    "settings#barTint", [] { return PlayerBar::coverTint(); },
+                    [](bool on) { PlayerBar::setCoverTint(on); }, y, blocked);
+            y += Page::ROW_H;
+
             Page::label("使用系统窗口边框", y);
             toggle(
                     "settings#systemFrame", [] { return Appearance::systemFrame(); },
@@ -383,6 +404,18 @@ namespace SettingsScreen {
             toggle(
                     "settings#rememberWindow", [] { return Appearance::rememberWindow(); },
                     [](bool on) { Appearance::setRememberWindow(on); }, y, blocked);
+            if (!Appearance::traySupported()) {
+                return;
+            }
+            y += Page::ROW_H;
+
+            Page::label("关闭窗口时", y);
+            select("settings#closeAction",
+                   ModeBinding::mapped<bool>(
+                           "settings#closeAction", [] { return Appearance::closeToTray(); },
+                           [](bool on) { Appearance::setCloseToTray(on); },
+                           {{false, "退出"}, {true, "最小化到托盘"}}),
+                   y, blocked);
         }
 
         void aboutRows(float y, bool blocked) {
@@ -403,11 +436,13 @@ namespace SettingsScreen {
         void drawSection(int section, bool covered) {
             switch (section) {
                 case SECTION_LYRICS:
-                    cardPage("settings#lyrics", DesktopLyrics::supported() ? 6 : 2, covered, lyricsRows);
+                    cardPage("settings#lyrics", DesktopLyrics::supported() ? 8 : 3, covered, lyricsRows);
                     break;
                 case SECTION_DOWNLOADS: cardPage("settings#downloads", 6, covered, downloadRows); break;
                 case SECTION_NETWORK: cardPage("settings#network", 1, covered, networkRows); break;
-                case SECTION_LOOK: cardPage("settings#look", 6, covered, lookRows); break;
+                case SECTION_LOOK:
+                    cardPage("settings#look", Appearance::traySupported() ? 8 : 7, covered, lookRows);
+                    break;
                 case SECTION_ABOUT: cardPage("settings#about", 3, covered, aboutRows); break;
                 default: cardPage("settings#playback", 5, covered, playbackRows); break;
             }

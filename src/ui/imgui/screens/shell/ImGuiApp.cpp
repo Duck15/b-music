@@ -14,6 +14,8 @@
 #include "ui/imgui/screens/theme/ThemeShaders.h"
 #include "ui/imgui/screens/theme/ThemeSounds.h"
 #include "ui/imgui/theme/ThemeStyle.h"
+#include "app/player/Player.h"
+#include "app/system/AppInfo.h"
 #include "app/system/Config.h"
 #include "app/system/Json.h"
 #include "app/system/Services.h"
@@ -36,6 +38,7 @@
 
 #include <GL/gl.h>
 #include <dwmapi.h>
+#include <shellapi.h>
 
 #include <algorithm>
 #include <chrono>
@@ -50,6 +53,83 @@ namespace {
     constexpr double MODAL_FRAME_MS = 1000.0 / 60.0;
     constexpr double MODAL_IDLE_MS = 100.0;
     constexpr double SIGHT_CHECK_MS = 250.0;
+    constexpr UINT TRAY_MESSAGE = WM_APP + 71;
+    constexpr UINT TRAY_ID = 1;
+    constexpr UINT_PTR TRAY_TIMER = 0x7A01;
+    constexpr UINT TRAY_POLL_MS = 50;
+    constexpr double TRAY_RETRY_MS = 2000.0;
+    constexpr UINT TRAY_SHOW = 1;
+    constexpr UINT TRAY_TOGGLE = 2;
+    constexpr UINT TRAY_PREVIOUS = 3;
+    constexpr UINT TRAY_NEXT = 4;
+    constexpr UINT TRAY_EXIT = 5;
+
+    bool trayShown = false;
+
+    NOTIFYICONDATAW trayEntry(HWND hwnd) {
+        NOTIFYICONDATAW entry = {};
+        entry.cbSize = sizeof(entry);
+        entry.hWnd = hwnd;
+        entry.uID = TRAY_ID;
+        return entry;
+    }
+
+    void showTray(HWND hwnd) {
+        static HICON icon = (HICON) LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON,
+                                               GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0);
+        NOTIFYICONDATAW entry = trayEntry(hwnd);
+        entry.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+        entry.uCallbackMessage = TRAY_MESSAGE;
+        entry.hIcon = icon != nullptr ? icon : LoadIconW(nullptr, MAKEINTRESOURCEW(32512));
+        lstrcpynW(entry.szTip, Text::widen(AppInfo::NAME).c_str(), ARRAYSIZE(entry.szTip));
+        trayShown = Shell_NotifyIconW(NIM_ADD, &entry) != FALSE;
+    }
+
+    void hideTray(HWND hwnd) {
+        if (!trayShown) {
+            return;
+        }
+        NOTIFYICONDATAW entry = trayEntry(hwnd);
+        Shell_NotifyIconW(NIM_DELETE, &entry);
+        trayShown = false;
+    }
+
+    void reveal(HWND hwnd) {
+        if (!IsWindowVisible(hwnd)) {
+            ShowWindow(hwnd, SW_SHOW);
+        }
+        if (IsIconic(hwnd)) {
+            ShowWindow(hwnd, SW_RESTORE);
+        }
+        SetForegroundWindow(hwnd);
+    }
+
+    UINT trayMenu(HWND hwnd) {
+        HMENU menu = CreatePopupMenu();
+        if (menu == nullptr) {
+            return 0;
+        }
+        bool loaded = Player::current() != nullptr;
+        bool playing = Player::state() == Player::State::Playing || Player::state() == Player::State::Loading;
+        UINT songItem = MF_STRING | (loaded ? MF_ENABLED : MF_GRAYED);
+        AppendMenuW(menu, MF_STRING, TRAY_SHOW, Text::widen("显示主窗口").c_str());
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(menu, songItem, TRAY_TOGGLE, Text::widen(playing ? "暂停" : "播放").c_str());
+        AppendMenuW(menu, songItem, TRAY_PREVIOUS, Text::widen("上一首").c_str());
+        AppendMenuW(menu, songItem, TRAY_NEXT, Text::widen("下一首").c_str());
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(menu, MF_STRING, TRAY_EXIT, Text::widen("退出").c_str());
+        POINT at = {};
+        GetCursorPos(&at);
+        SetForegroundWindow(hwnd);
+        SetTimer(hwnd, TRAY_TIMER, TRAY_POLL_MS, nullptr);
+        UINT chosen = (UINT) TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, at.x, at.y, 0, hwnd,
+                                            nullptr);
+        KillTimer(hwnd, TRAY_TIMER);
+        PostMessageW(hwnd, WM_NULL, 0, 0);
+        DestroyMenu(menu);
+        return chosen;
+    }
 
     bool cloaked(HWND hwnd) {
         DWORD value = 0;
@@ -271,6 +351,48 @@ namespace ImGuiApp {
         int framesSinceRefresh = 0;
         bool sighted = true;
         auto lastSight = std::chrono::steady_clock::now();
+        UINT taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
+        auto lastTray = std::chrono::steady_clock::now() - std::chrono::seconds(10);
+        auto stowed = [&]() { return trayShown && Appearance::closeToTray(); };
+        auto stow = [&]() {
+            if (Appearance::rememberWindow() && IsWindowVisible(window.hwnd) && storeWindow(window, scale)) {
+                Config::save();
+            }
+            ShowWindow(window.hwnd, SW_HIDE);
+        };
+        window.onMessage = [&](UINT msg, WPARAM wParam, LPARAM lParam, LRESULT& result) {
+            if (msg == TRAY_MESSAGE) {
+                UINT event = LOWORD(lParam);
+                if (event == WM_LBUTTONUP || event == WM_LBUTTONDBLCLK) {
+                    reveal(window.hwnd);
+                } else if (event == WM_RBUTTONUP) {
+                    switch (trayMenu(window.hwnd)) {
+                        case TRAY_SHOW: reveal(window.hwnd); break;
+                        case TRAY_TOGGLE: Player::toggle(); break;
+                        case TRAY_PREVIOUS: Player::previous(); break;
+                        case TRAY_NEXT: Player::next(); break;
+                        case TRAY_EXIT: window.close(); break;
+                        default: break;
+                    }
+                }
+                result = 0;
+                return true;
+            }
+            if (msg == WM_TIMER && wParam == TRAY_TIMER) {
+                Services::poll();
+                result = 0;
+                return true;
+            }
+            if (msg == WM_SYSCOMMAND && (wParam & 0xFFF0) == SC_CLOSE && stowed()) {
+                stow();
+                result = 0;
+                return true;
+            }
+            if (taskbarCreated != 0 && msg == taskbarCreated) {
+                trayShown = false;
+            }
+            return false;
+        };
 
         auto frame = [&]() {
             ThemeRuntime::commit();
@@ -344,7 +466,11 @@ namespace ImGuiApp {
             }
             if (MainWindow::closeRequested) {
                 MainWindow::closeRequested = false;
-                window.close();
+                if (stowed()) {
+                    stow();
+                } else {
+                    window.close();
+                }
             }
             if (Appearance::rememberWindow() && IsWindowVisible(window.hwnd) && !window.sizing() &&
                 storeWindow(window, scale)) {
@@ -370,6 +496,7 @@ namespace ImGuiApp {
             if (Appearance::rememberWindow() && IsWindowVisible(window.hwnd)) {
                 storeWindow(window, scale);
             }
+            hideTray(window.hwnd);
             DestroyWindow(window.hwnd);
         };
 
@@ -386,6 +513,17 @@ namespace ImGuiApp {
 
         while (window.pumpMessages()) {
             auto started = std::chrono::steady_clock::now();
+            if (Appearance::closeToTray() != trayShown) {
+                if (trayShown) {
+                    hideTray(window.hwnd);
+                    if (!IsWindowVisible(window.hwnd)) {
+                        reveal(window.hwnd);
+                    }
+                } else if (sinceMs(lastTray) >= TRAY_RETRY_MS) {
+                    lastTray = started;
+                    showTray(window.hwnd);
+                }
+            }
             if (window.minimized() || (shown && !IsWindowVisible(window.hwnd))) {
                 if (!released) {
                     released = true;
@@ -457,6 +595,7 @@ namespace ImGuiApp {
 
         window.onModalFrame = nullptr;
         window.onClose = nullptr;
+        window.onMessage = nullptr;
         Config::save();
 
         DesktopLyrics::shutdown();

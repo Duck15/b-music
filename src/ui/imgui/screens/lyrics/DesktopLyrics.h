@@ -14,6 +14,8 @@ namespace DesktopLyrics {
     void setAlign(int value);
     bool locked();
     void setLocked(bool on);
+    bool hiddenOnFullscreen();
+    void setHiddenOnFullscreen(bool on);
     bool busy();
     void frame(float scale);
     void shutdown();

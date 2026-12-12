@@ -136,6 +136,23 @@ namespace Appearance {
         Config::save();
     }
 
+    bool traySupported() {
+#if defined(_WIN32)
+        return true;
+#else
+        return false;
+#endif
+    }
+
+    bool closeToTray() {
+        return traySupported() && Json::boolean(Config::data(), "closeToTray", false);
+    }
+
+    void setCloseToTray(bool on) {
+        Config::data()["closeToTray"] = on;
+        Config::save();
+    }
+
     bool systemFrame() {
         return Json::boolean(Config::data(), "systemFrame", false);
     }

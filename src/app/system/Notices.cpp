@@ -25,4 +25,13 @@ namespace Notices {
             display.finish(id, kind, text, durationMs);
         }
     }
+
+    void offer(Kind kind, const std::string& text, const std::string& label, const std::string& after,
+               std::function<void()> run, long long durationMs) {
+        if (display.offer) {
+            display.offer(kind, text, label, after, std::move(run), durationMs);
+        } else if (display.add) {
+            display.add(kind, text, durationMs);
+        }
+    }
 }

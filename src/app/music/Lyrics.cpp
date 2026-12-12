@@ -31,7 +31,10 @@ namespace Lyrics {
 
         std::map<std::int64_t, Entry> cache;
 
+        enum class Applied { None, Ncm, Ttml, Merged, Failed };
+
         struct Sources {
+            Applied applied = Applied::None;
             bool ncmDone = false;
             bool ncmFailed = false;
             std::vector<b_music_base_ncm::LyricLine> ncm;
@@ -67,6 +70,8 @@ namespace Lyrics {
 
         constexpr int INTRO_MIN_MS = 4000;
         constexpr int INTRO_START_MS = 500;
+        constexpr int GAP_MIN_MS = 5000;
+        constexpr int GAP_LEAD_MS = 1200;
         constexpr size_t CREDIT_KEY_MAX = 12;
 
         size_t codepoints(const std::string& text) {
@@ -88,6 +93,29 @@ namespace Lyrics {
             }
             std::string key = text.substr(0, at);
             return codepoints(key) <= CREDIT_KEY_MAX && key.find(' ') == std::string::npos;
+        }
+
+        void fillGaps(std::vector<Line>& lines) {
+            int heard = 0;
+            for (size_t i = 0; i + 1 < lines.size(); i++) {
+                const Line& line = lines[i];
+                int end = line.start + line.duration;
+                for (const Word& word : line.backgroundWords) {
+                    end = std::max(end, word.start + word.duration);
+                }
+                heard = std::max(heard, end);
+                const Line& next = lines[i + 1];
+                if (line.interlude || next.interlude || line.words.empty() || creditLike(line.text) ||
+                    creditLike(next.text) || next.start - heard < GAP_MIN_MS) {
+                    continue;
+                }
+                Line gap;
+                gap.start = heard + GAP_LEAD_MS;
+                gap.duration = next.start - gap.start;
+                gap.interlude = true;
+                lines.insert(lines.begin() + (std::ptrdiff_t) i + 1, std::move(gap));
+                i++;
+            }
         }
 
         void separateCredits(std::vector<Line>& lines) {
@@ -391,6 +419,12 @@ namespace Lyrics {
                 line.roman = trim(from.roman_lyric);
                 line.duet = from.duet;
                 line.background = trim(from.background_lyric);
+                for (const b_music_base_ncm::DynamicLyricWord& word : from.background_dynamic_lyric) {
+                    if (word.word.empty()) {
+                        continue;
+                    }
+                    line.backgroundWords.push_back({std::max(0, word.time), std::max(0, word.duration), word.word});
+                }
                 for (const b_music_base_ncm::DynamicLyricWord& word : from.dynamic_lyric) {
                     if (word.word.empty()) {
                         continue;
@@ -421,6 +455,7 @@ namespace Lyrics {
                              [](const Line& a, const Line& b) { return a.start < b.start; });
             entry.state = State::Ready;
             if (entry.synced) {
+                fillGaps(entry.lines);
                 separateCredits(entry.lines);
             } else {
                 std::stable_partition(entry.lines.begin(), entry.lines.end(),
@@ -489,7 +524,8 @@ namespace Lyrics {
             }
             Sources& found = source->second;
             unsigned used = target->second.used;
-            bool changed = false;
+            Applied plan = Applied::None;
+            Entry next;
             bool ncmUsable = found.ncmDone && !found.ncmFailed && !found.ncm.empty();
             bool useTtml = !found.ttml.empty() && (worded(found.ttml) || (found.ncmDone && !worded(found.ncm)));
             if (useTtml) {
@@ -497,24 +533,29 @@ namespace Lyrics {
                 if (ncmUsable) {
                     borrowTranslations(lines, found.ncm);
                 }
-                Entry next = convert(lines);
+                next = convert(lines);
                 if (next.state == State::Ready) {
-                    target->second = std::move(next);
-                    changed = true;
+                    plan = ncmUsable ? Applied::Merged : Applied::Ttml;
                 }
             }
-            if (!changed && found.ncmDone) {
+            if (plan == Applied::None && found.ncmDone) {
                 if (!found.ncmFailed) {
-                    target->second = convert(found.ncm);
-                    changed = true;
+                    plan = Applied::Ncm;
                 } else if (found.ttmlDone) {
-                    target->second.state = State::Failed;
-                    changed = true;
+                    plan = Applied::Failed;
                 }
             }
-            if (!changed) {
+            if (plan == Applied::None || plan == found.applied) {
                 return;
             }
+            if (plan == Applied::Ncm) {
+                next = convert(found.ncm);
+            } else if (plan == Applied::Failed) {
+                next = target->second;
+                next.state = State::Failed;
+            }
+            found.applied = plan;
+            target->second = std::move(next);
             target->second.used = used;
             if (id == current) {
                 revisionCount++;

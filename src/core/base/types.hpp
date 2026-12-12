@@ -290,6 +290,7 @@ struct LyricLine {
   float alpha = 0.25f;
   bool duet = false;
   std::string background_lyric;
+  std::vector<DynamicLyricWord> background_dynamic_lyric;
 };
 
 struct DailySigninResult {

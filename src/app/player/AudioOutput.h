@@ -10,6 +10,7 @@ namespace AudioOutput {
 
     bool open();
     void close();
+    void revive();
     int sampleRate();
     void attach(std::shared_ptr<MediaSession> session);
     void detach(const MediaSession* session);

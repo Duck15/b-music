@@ -11,10 +11,15 @@ namespace Notices {
         std::function<void(Kind kind, const std::string& text, long long durationMs)> add;
         std::function<std::string(Kind kind, const std::string& text)> live;
         std::function<void(const std::string& id, Kind kind, const std::string& text, long long durationMs)> finish;
+        std::function<void(Kind kind, const std::string& text, const std::string& label, const std::string& after,
+                           std::function<void()> run, long long durationMs)>
+                offer;
     };
 
     void show(Display display);
     void add(Kind kind, const std::string& text, long long durationMs);
     std::string live(Kind kind, const std::string& text);
     void finish(const std::string& id, Kind kind, const std::string& text, long long durationMs);
+    void offer(Kind kind, const std::string& text, const std::string& label, const std::string& after,
+               std::function<void()> run, long long durationMs);
 }

@@ -380,6 +380,23 @@ namespace UiFont {
     std::vector<std::string> fallbackFonts = systemFallbacks();
     const std::vector<std::string> strongFallbackFonts;
 #endif
+    namespace {
+        struct WeightedFont {
+            const char* spec;
+            int weight;
+        };
+
+#if defined(_WIN32)
+        const WeightedFont serifFonts[] = {{"georgia.ttf", 0}, {"constan.ttf", 0}, {"times.ttf", 0}};
+        const WeightedFont serifFallbackFonts[] = {{"NotoSerifSC-VF.ttf", 600},
+                                                   {"STZHONGS.TTF", 0},
+                                                   {"simsun.ttc", 0},
+                                                   {"NotoSerifJP-VF.ttf", 600},
+                                                   {"yumin.ttf", 0},
+                                                   {"NotoSerifKR-VF.ttf", 600},
+                                                   {"batang.ttc", 0}};
+#endif
+    }
 #ifdef IMGUI_ENABLE_FREETYPE
     unsigned int loaderFlags = ImGuiFreeTypeLoaderFlags_LightHinting;
 #else
@@ -391,6 +408,7 @@ namespace UiFont {
     float textScale = 1.0f;
     static int fallbackCount = 0;
     static int strongFallbackCount = 0;
+    static int serifFallbackCount = 0;
     static int activeSubpixel = SUBPIXEL_OFF;
 
     namespace {
@@ -524,7 +542,9 @@ namespace UiFont {
 #endif
     }
 
-    static ImFont* fromSystem(const std::string& spec, unsigned int flags, bool subpixelGlyphs = true) {
+    static int namedInstance(const unsigned char* data, size_t size, int face, int weight);
+
+    static ImFont* fromSystem(const std::string& spec, unsigned int flags, bool subpixelGlyphs = true, int weight = 0) {
         std::string file = spec;
         int face = 0;
         size_t hash = spec.find('#');
@@ -546,6 +566,9 @@ namespace UiFont {
         unsigned int size = 0;
         if (const unsigned char* data = mapFile(path, size)) {
             config.FontDataOwnedByAtlas = false;
+            if (weight > 0) {
+                config.FontNo = (ImU32) namedInstance(data, size, face, weight);
+            }
             return ImGui::GetIO().Fonts->AddFontFromMemoryTTF((void*) data, (int) size, 16.0f, &config);
         }
         std::ifstream probe(path, std::ios::binary);
@@ -646,6 +669,36 @@ namespace UiFont {
                 baseFonts[STRONG_FALLBACK + strongFallbackCount++] = font;
             }
         }
+        ImFont* serif = nullptr;
+        serifFallbackCount = 0;
+#if defined(_WIN32)
+        for (const WeightedFont& entry : serifFonts) {
+            serif = fromSystem(entry.spec, loaderFlags, false, entry.weight);
+            if (serif != nullptr) {
+                break;
+            }
+        }
+        for (const WeightedFont& entry : serifFallbackFonts) {
+            if (serifFallbackCount >= MAX_SERIF_FALLBACKS) {
+                break;
+            }
+            ImFont* font = fromSystem(entry.spec, fallbackLoaderFlags, false, entry.weight);
+            if (font != nullptr) {
+                baseFonts[SERIF_FALLBACK + serifFallbackCount++] = font;
+            }
+        }
+#else
+        std::string serifSpec = fontConfig().find("serif");
+        serif = serifSpec.empty() ? nullptr : fromSystem(serifSpec, loaderFlags, false);
+        std::string serifCjk = fontConfig().find("serif:lang=zh-cn");
+        if (!serifCjk.empty() && serifCjk != serifSpec && covers(serifCjk, 0x4E2D)) {
+            ImFont* font = fromSystem(serifCjk, fallbackLoaderFlags, false);
+            if (font != nullptr) {
+                baseFonts[SERIF_FALLBACK + serifFallbackCount++] = font;
+            }
+        }
+#endif
+        baseFonts[SERIF] = serif != nullptr ? serif : baseFonts[STRONG];
         std::copy(std::begin(baseFonts), std::end(baseFonts), std::begin(defaultFonts));
     }
 
@@ -741,6 +794,11 @@ namespace UiFont {
         }
         for (int i = 0; i < strongFallbackCount; i++) {
             if (baseFonts[STRONG_FALLBACK + i] == font) {
+                return true;
+            }
+        }
+        for (int i = 0; i < serifFallbackCount; i++) {
+            if (baseFonts[SERIF_FALLBACK + i] == font) {
                 return true;
             }
         }
@@ -939,6 +997,29 @@ namespace UiFont {
 
         ActiveMask activeMask;
 
+        struct ActiveFade {
+            bool on = false;
+            float left = 0.0f;
+            float top = 0.0f;
+            float right = 0.0f;
+            float bottom = 0.0f;
+            float band = 1.0f;
+            float strength = 0.0f;
+        };
+
+        ActiveFade activeFade;
+
+        float fadeFactor(float x, float y) {
+            if (!activeFade.on) {
+                return 1.0f;
+            }
+            float room = std::min(std::min(x - activeFade.left, activeFade.right - x),
+                                  std::min(y - activeFade.top, activeFade.bottom - y));
+            float t = std::clamp(room / activeFade.band, 0.0f, 1.0f);
+            t = t * t * (3.0f - 2.0f * t);
+            return 1.0f + (t - 1.0f) * activeFade.strength;
+        }
+
         float maskFactor(float x) {
             float t = std::clamp((activeMask.edge - x) / activeMask.feather + 0.5f, 0.0f, 1.0f);
             t = t * t * (3.0f - 2.0f * t);
@@ -1035,13 +1116,13 @@ namespace UiFont {
                     ImU32 tint = glyph->Colored ? (col | ~IM_COL32_A_MASK) : col;
                     dl->PrimRectUV(ImVec2(x1 * unit, y1 * unit), ImVec2(x2 * unit, y2 * unit),
                                    ImVec2(glyph->U0, glyph->V0), ImVec2(glyph->U1, glyph->V1), tint);
-                    if (activeMask.on) {
-                        ImU32 left = shaded(tint, lcd, maskFactor(x1));
-                        ImU32 right = shaded(tint, lcd, maskFactor(x2));
-                        dl->_VtxWritePtr[-4].col = left;
-                        dl->_VtxWritePtr[-3].col = right;
-                        dl->_VtxWritePtr[-2].col = right;
-                        dl->_VtxWritePtr[-1].col = left;
+                    if (activeMask.on || activeFade.on) {
+                        float left = activeMask.on ? maskFactor(x1) : 1.0f;
+                        float right = activeMask.on ? maskFactor(x2) : 1.0f;
+                        dl->_VtxWritePtr[-4].col = shaded(tint, lcd, left * fadeFactor(x1, y1));
+                        dl->_VtxWritePtr[-3].col = shaded(tint, lcd, right * fadeFactor(x2, y1));
+                        dl->_VtxWritePtr[-2].col = shaded(tint, lcd, right * fadeFactor(x2, y2));
+                        dl->_VtxWritePtr[-1].col = shaded(tint, lcd, left * fadeFactor(x1, y2));
                     }
                 }
                 pen += glyph->AdvanceX * glyphScale;
@@ -1309,7 +1390,7 @@ namespace UiFont {
                 }
             }
         }
-        if (c < 128 || family == ICON || family >= FALLBACK || c > IM_UNICODE_CODEPOINT_MAX ||
+        if (c < 128 || family == ICON || (family >= FALLBACK && family != SERIF) || c > IM_UNICODE_CODEPOINT_MAX ||
             (c >= 0xD800 && c <= 0xDFFF)) {
             return family;
         }
@@ -1327,6 +1408,14 @@ namespace UiFont {
                 for (int i = 0; i < strongFallbackCount; i++) {
                     if (canDisplay(baseFonts[STRONG_FALLBACK + i], c)) {
                         result = STRONG_FALLBACK + i;
+                        break;
+                    }
+                }
+            }
+            if (family == SERIF) {
+                for (int i = 0; i < serifFallbackCount; i++) {
+                    if (canDisplay(baseFonts[SERIF_FALLBACK + i], c)) {
+                        result = SERIF_FALLBACK + i;
                         break;
                     }
                 }
@@ -1906,5 +1995,19 @@ namespace UiFont {
         activeMask.dim = mask.dim;
         drawOnBaseline(text, x, base, rgba, family, size);
         activeMask.on = false;
+    }
+
+    void setFade(const Fade& fade) {
+        activeFade.on = fade.strength > 0.0f;
+        activeFade.left = UiRender::transformX(fade.left);
+        activeFade.top = UiRender::transformY(fade.top);
+        activeFade.right = UiRender::transformX(fade.right);
+        activeFade.bottom = UiRender::transformY(fade.bottom);
+        activeFade.band = std::max(0.01f, UiRender::transformW(fade.band));
+        activeFade.strength = std::clamp(fade.strength, 0.0f, 1.0f);
+    }
+
+    void clearFade() {
+        activeFade.on = false;
     }
 }

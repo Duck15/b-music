@@ -36,6 +36,7 @@ namespace DesktopLyrics {
         int linesState = -1;
         int alignState = -1;
         int lockedState = -1;
+        int yieldState = -1;
 
         int readInt(const char* key, int fallback) {
             const nlohmann::json& doc = Config::data();
@@ -93,6 +94,19 @@ namespace DesktopLyrics {
     void setLocked(bool on) {
         lockedState = on ? 1 : 0;
         Config::data()["desktopLyricsLocked"] = on;
+        Config::save();
+    }
+
+    bool hiddenOnFullscreen() {
+        if (yieldState < 0) {
+            yieldState = Config::data().value("desktopLyricsHideFullscreen", false) ? 1 : 0;
+        }
+        return yieldState == 1;
+    }
+
+    void setHiddenOnFullscreen(bool on) {
+        yieldState = on ? 1 : 0;
+        Config::data()["desktopLyricsHideFullscreen"] = on;
         Config::save();
     }
 
@@ -1240,6 +1254,7 @@ namespace DesktopLyrics {
         POINT pressWindow = {0, 0};
         bool covered = false;
         double lastCover = -1.0;
+        HWND lastFront = nullptr;
         std::chrono::steady_clock::time_point lastFrameTime = std::chrono::steady_clock::now();
         bool timed = false;
 
@@ -1881,7 +1896,14 @@ namespace DesktopLyrics {
         double seconds = std::chrono::duration<double>(now.time_since_epoch()).count();
         if (lastCover < 0.0 || seconds - lastCover >= COVER_CHECK) {
             lastCover = seconds;
-            covered = coveredByFullscreen();
+            covered = hiddenOnFullscreen() && coveredByFullscreen();
+            HWND front = GetForegroundWindow();
+            if (front != lastFront) {
+                lastFront = front;
+                if (visible && !covered) {
+                    SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                }
+            }
         }
         POINT cursor;
         GetCursorPos(&cursor);

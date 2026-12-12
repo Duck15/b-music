@@ -107,7 +107,8 @@ namespace QueuePanel {
             UiRender::hLine(x + 14.0f, x + w - 14.0f, y + HEADER_H, UiTheme::rowDivider(UiTheme::outlineSoft()));
         }
 
-        bool row(size_t index, const MusicSearch::Song& song, float x, float y, float w, float top, float bottom) {
+        bool row(size_t place, size_t index, const MusicSearch::Song& song, float x, float y, float w, float top,
+                 float bottom) {
             bool inside =
                     NewUi::hit(x + 8.0f, std::max(y, top), w - 16.0f, std::min(y + ROW_H, bottom) - std::max(y, top));
             bool hovered = inside && y + ROW_H > top && y < bottom;
@@ -122,7 +123,7 @@ namespace QueuePanel {
             if (current) {
                 UiWidgets::icon(Ui::glyph(Icon::VOLUME), x + 30.0f, cy, UiTheme::accentText(), 10.0f);
             } else {
-                std::string number = std::to_string(index + 1);
+                std::string number = std::to_string(place + 1);
                 float numberW = UiFont::width(number, UiFont::MEDIUM, UiWidgets::TEXT_CAPTION);
                 UiRender::textLine(number, x + 30.0f - numberW * 0.5f, y, ROW_H, UiTheme::textFaint(), UiFont::MEDIUM,
                                    UiWidgets::TEXT_CAPTION);
@@ -186,7 +187,7 @@ namespace QueuePanel {
             maxOffset = std::max(0.0f, (float) songs.size() * ROW_H - view);
             if (center) {
                 center = false;
-                offset = std::clamp((float) Player::index() * ROW_H - view * 0.5f + ROW_H * 0.5f, 0.0f, maxOffset);
+                offset = std::clamp((float) Player::place() * ROW_H - view * 0.5f + ROW_H * 0.5f, 0.0f, maxOffset);
                 smooth = offset;
             }
             offset = std::clamp(offset, 0.0f, maxOffset);
@@ -203,7 +204,8 @@ namespace QueuePanel {
                 if (y > bottom) {
                     break;
                 }
-                if (row(i, songs[i], rectX, y, rectW, top, bottom)) {
+                size_t index = Player::slot(i);
+                if (index >= songs.size() || row(i, index, songs[index], rectX, y, rectW, top, bottom)) {
                     break;
                 }
             }

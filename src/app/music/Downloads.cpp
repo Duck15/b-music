@@ -32,6 +32,7 @@ namespace Downloads {
         constexpr int PARALLEL = 3;
         constexpr double SAMPLE_SECONDS = 1.0;
         constexpr size_t NAME_LIMIT = 120;
+        constexpr int ADOPT_DEPTH = 2;
         const char* const LEVELS[] = {"standard", "higher",   "exhigh", "lossless",
                                       "hires",    "jyeffect", "sky",    "jymaster"};
 
@@ -213,6 +214,10 @@ namespace Downloads {
             for (; !error && it != end; it.increment(error)) {
                 const std::filesystem::directory_entry& entry = *it;
                 std::error_code status;
+                if (it.depth() >= ADOPT_DEPTH && entry.is_directory(status)) {
+                    it.disable_recursion_pending();
+                    continue;
+                }
                 std::string extension = entry.path().extension().string();
                 std::transform(extension.begin(), extension.end(), extension.begin(),
                                [](unsigned char c) { return (char) std::tolower(c); });

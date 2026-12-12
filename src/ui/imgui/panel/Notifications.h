@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 
 namespace Notifications {
@@ -16,6 +17,8 @@ namespace Notifications {
 
     void add(const Style& style, const std::string& text, long long durationMs);
     void keyed(const std::string& key, const Style& style, const std::string& text, long long durationMs);
+    void offer(const Style& style, const std::string& text, const std::string& label, const std::string& after,
+               std::function<void()> run, long long durationMs);
     std::string live(const Style& style, const std::string& text);
     void update(const std::string& id, const std::string& text);
     void finish(const std::string& id, const std::string& text, long long durationMs);

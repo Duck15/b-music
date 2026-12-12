@@ -39,6 +39,8 @@ namespace Player {
     const MusicSearch::Song* current();
     const std::vector<MusicSearch::Song>& queue();
     size_t index();
+    size_t place();
+    size_t slot(size_t place);
     double position();
     double duration();
     float buffered();

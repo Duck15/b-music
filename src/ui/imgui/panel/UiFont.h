@@ -22,7 +22,10 @@ namespace UiFont {
     constexpr int MAX_FALLBACKS = 12;
     constexpr int STRONG_FALLBACK = FALLBACK + MAX_FALLBACKS;
     constexpr int MAX_STRONG_FALLBACKS = 6;
-    constexpr int FAMILY_COUNT = STRONG_FALLBACK + MAX_STRONG_FALLBACKS;
+    constexpr int SERIF = STRONG_FALLBACK + MAX_STRONG_FALLBACKS;
+    constexpr int SERIF_FALLBACK = SERIF + 1;
+    constexpr int MAX_SERIF_FALLBACKS = 5;
+    constexpr int FAMILY_COUNT = SERIF_FALLBACK + MAX_SERIF_FALLBACKS;
 
     extern ImFont* baseFonts[FAMILY_COUNT];
     extern std::unordered_map<long long, int> fallbackCache;
@@ -46,6 +49,15 @@ namespace UiFont {
         float feather = 1.0f;
         float lit = 1.0f;
         float dim = 1.0f;
+    };
+
+    struct Fade {
+        float left = 0.0f;
+        float top = 0.0f;
+        float right = 0.0f;
+        float bottom = 0.0f;
+        float band = 1.0f;
+        float strength = 0.0f;
     };
 
     struct Raster {
@@ -97,6 +109,8 @@ namespace UiFont {
     void drawOnBaseline(const std::string& text, float x, float base, uint32_t rgba, int family, float size);
     void drawOnBaselineMasked(const std::string& text, float x, float base, uint32_t rgba, int family, float size,
                               const Mask& mask);
+    void setFade(const Fade& fade);
+    void clearFade();
     std::string fitStart(const std::string& text, int family, float size, float available);
     std::vector<std::string> wrap(const std::string& text, int family, float size, float maxWidth);
     int familyFor(char32_t c, int family);

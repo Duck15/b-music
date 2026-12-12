@@ -150,6 +150,40 @@ namespace Player {
             }
         }
 
+        bool shuffling() {
+            return playMode == Mode::Shuffle && shuffled.size() == list.size();
+        }
+
+        void spliceOrder(size_t where, size_t count) {
+            if (shuffled.size() + count != list.size()) {
+                reshuffle();
+                return;
+            }
+            for (size_t& entry : shuffled) {
+                if (entry >= where) {
+                    entry += count;
+                }
+            }
+            auto found = std::find(shuffled.begin(), shuffled.end(), at);
+            size_t after = found == shuffled.end() ? shuffled.size() : (size_t) (found - shuffled.begin()) + 1;
+            for (size_t i = 0; i < count; i++) {
+                shuffled.insert(shuffled.begin() + (std::ptrdiff_t) (after + i), where + i);
+            }
+        }
+
+        void dropOrder(size_t index) {
+            if (shuffled.size() != list.size() + 1) {
+                reshuffle();
+                return;
+            }
+            shuffled.erase(std::remove(shuffled.begin(), shuffled.end(), index), shuffled.end());
+            for (size_t& entry : shuffled) {
+                if (entry > index) {
+                    entry--;
+                }
+            }
+        }
+
         std::string levelName(const std::string& key) {
             for (int i = 0; i < QUALITY_COUNT; i++) {
                 if (key == LEVEL_KEYS[i]) {
@@ -386,6 +420,7 @@ namespace Player {
 
     void poll() {
         MediaSession::reap(false);
+        AudioOutput::revive();
         if (!session) {
             return;
         }
@@ -445,7 +480,7 @@ namespace Player {
         }
         size_t where = std::min(at + 1, list.size());
         list.insert(list.begin() + (std::ptrdiff_t) where, songs.begin(), songs.end());
-        reshuffle();
+        spliceOrder(where, songs.size());
         saveQueue();
     }
 
@@ -463,7 +498,7 @@ namespace Player {
             }
         }
         list.insert(list.begin() + (std::ptrdiff_t) (at + 1), song);
-        reshuffle();
+        spliceOrder(at + 1, 1);
         jump(at + 1);
     }
 
@@ -475,20 +510,26 @@ namespace Player {
             clear();
             return;
         }
+        size_t follower = at;
+        bool ordered = index == at && shuffling();
+        if (ordered) {
+            size_t spot = (size_t) (std::find(shuffled.begin(), shuffled.end(), at) - shuffled.begin());
+            follower = shuffled[(spot + 1) % shuffled.size()];
+        }
         list.erase(list.begin() + (std::ptrdiff_t) index);
         if (index < at) {
             at--;
-            reshuffle();
+            dropOrder(index);
             saveQueue();
             return;
         }
         if (index == at) {
-            at = std::min(at, list.size() - 1);
-            reshuffle();
+            at = ordered ? (follower > index ? follower - 1 : follower) : std::min(at, list.size() - 1);
+            dropOrder(index);
             load(at, 0.0, status == State::Playing || status == State::Loading);
             return;
         }
-        reshuffle();
+        dropOrder(index);
         saveQueue();
     }
 
@@ -608,6 +649,18 @@ namespace Player {
 
     size_t index() {
         return at;
+    }
+
+    size_t place() {
+        if (!shuffling()) {
+            return at;
+        }
+        auto found = std::find(shuffled.begin(), shuffled.end(), at);
+        return found == shuffled.end() ? 0 : (size_t) (found - shuffled.begin());
+    }
+
+    size_t slot(size_t place) {
+        return shuffling() && place < shuffled.size() ? shuffled[place] : place;
     }
 
     double position() {
