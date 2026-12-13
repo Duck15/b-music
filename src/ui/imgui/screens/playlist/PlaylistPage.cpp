@@ -27,6 +27,8 @@
 #include "ui/imgui/panel/UiTheme.h"
 #include "ui/imgui/panel/UiWidgets.h"
 
+#include "imgui.h"
+
 #include <algorithm>
 #include <cmath>
 #include <string>
@@ -61,6 +63,12 @@ namespace PlaylistPage {
         constexpr float END_GAP = 16.0f;
         constexpr float LOAD_AHEAD = 600.0f;
         constexpr int PREFETCH = 8;
+        constexpr float FIND_W = 220.0f;
+        constexpr float FIND_MIN = 132.0f;
+        constexpr float FIND_GAP = 16.0f;
+        constexpr float FIND_LEAD = 12.0f;
+        constexpr int FIND_LIMIT = 60;
+        const std::string FIND_INPUT = "playlist#find";
 
         struct About {
             std::int64_t id = 0;
@@ -69,7 +77,17 @@ namespace PlaylistPage {
             std::vector<std::string> lines;
         };
 
+        struct Finder {
+            std::int64_t id = 0;
+            std::string key;
+            size_t seen = 0;
+            std::vector<int> hits;
+            bool wanted = false;
+            bool held = false;
+        };
+
         int tab = TAB_SONGS;
+        Finder finder;
         About about;
         std::unordered_set<std::int64_t> unfolded;
 
@@ -287,30 +305,103 @@ namespace PlaylistPage {
             return items;
         }
 
-        float songsHeight(const Playlists::Detail& detail) {
-            float listH = (float) detail.tracks.size() * MusicRows::ROW_H;
-            bool footer = detail.more() || detail.fetching || !detail.problem.empty() || detail.tracks.empty();
+        std::string folded(const std::string& text) {
+            std::string out = text;
+            for (char& c : out) {
+                if (c >= 'A' && c <= 'Z') {
+                    c = (char) (c - 'A' + 'a');
+                }
+            }
+            return out;
+        }
+
+        const std::vector<int>& hitsFor(const Playlists::Detail& detail, const std::string& key) {
+            if (finder.key == key && finder.seen == detail.tracks.size()) {
+                return finder.hits;
+            }
+            finder.key = key;
+            finder.seen = detail.tracks.size();
+            finder.hits.clear();
+            std::vector<std::string> terms;
+            size_t start = 0;
+            while (start < key.size()) {
+                size_t end = key.find(' ', start);
+                if (end == std::string::npos) {
+                    end = key.size();
+                }
+                if (end > start) {
+                    terms.push_back(key.substr(start, end - start));
+                }
+                start = end + 1;
+            }
+            for (size_t i = 0; i < detail.tracks.size(); i++) {
+                const MusicSearch::Song& song = detail.tracks[i];
+                std::string hay = folded(song.name + "\n" + song.translation + "\n" + song.artists + "\n" + song.album);
+                bool match = true;
+                for (const std::string& term : terms) {
+                    if (hay.find(term) == std::string::npos) {
+                        match = false;
+                        break;
+                    }
+                }
+                if (match) {
+                    finder.hits.push_back((int) i);
+                }
+            }
+            return finder.hits;
+        }
+
+        void findField(float x, float y, float w, bool blocked) {
+            float h = Segments::HEIGHT;
+            bool focused = UiInput::isFocused(FIND_INPUT);
+            bool filled = !UiInput::get(FIND_INPUT).empty();
+            bool hovered = !blocked && NewUi::hit(x, y, w, h);
+            UiRender::roundRect(x, y, w, h, 8.0f, UiTheme::surfaceRaised());
+            if (focused) {
+                UiRender::outline(x, y, w, h, 8.0f, UiTheme::accent());
+            } else if (hovered) {
+                UiRender::outline(x, y, w, h, 8.0f, UiTheme::border(UiTheme::outlineSoft()));
+            }
+            UiWidgets::icon(Ui::glyph(Icon::SEARCH), x + 15.0f, y + h * 0.5f, UiTheme::textMuted(), 12.0f);
+            float clearW = filled ? 22.0f : 0.0f;
+            InputWidget input(FIND_INPUT);
+            input.area(x + 28.0f, std::max(20.0f, w - 38.0f - clearW), UiWidgets::TEXT_CONTROL, 14.0f)
+                    .limit(FIND_LIMIT)
+                    .hint("搜索歌单内歌曲")
+                    .bounds(x, y, w - clearW - 6.0f, h)
+                    .block(blocked);
+            input.paint();
+            if (filled && MusicRows::glyphButton("playlist#find#clear", Icon::CLOSE, "清除", x + w - 15.0f, y + h * 0.5f,
+                                                 10.0f, UiTheme::textFaint(), UiTheme::textPrimary(), true, blocked)) {
+                UiInput::set(FIND_INPUT, "");
+            }
+        }
+
+        float songsHeight(const Playlists::Detail& detail, const std::vector<int>* hits) {
+            size_t count = hits != nullptr ? hits->size() : detail.tracks.size();
+            float listH = (float) count * MusicRows::ROW_H;
+            bool footer = detail.more() || detail.fetching || !detail.problem.empty() || count == 0;
             return listH + (footer ? STATUS_H : END_GAP);
         }
 
-        void songs(const Playlists::Detail& detail, float left, float right, float y, float top, float bottom,
-                   bool blocked) {
+        void songs(const Playlists::Detail& detail, const std::vector<int>* hits, const std::string& query, float left,
+                   float right, float y, float top, float bottom, bool blocked) {
             float width = right - left;
-            int count = (int) detail.tracks.size();
+            int count = hits != nullptr ? (int) hits->size() : (int) detail.tracks.size();
+            auto at = [&](int i) { return hits != nullptr ? (size_t) (*hits)[(size_t) i] : (size_t) i; };
             MusicRows::card(left, y, width, MusicRows::ROW_H, count, top, bottom);
             int first = std::max(0, (int) std::floor((top - y) / MusicRows::ROW_H));
             int last = std::min(count - 1, (int) std::ceil((bottom - y) / MusicRows::ROW_H));
             for (int i = first; i <= last; i++) {
-                if (MusicRows::row(MusicRows::songRow(detail.tracks[(size_t) i], detail.id), left,
-                                   y + (float) i * MusicRows::ROW_H, width, MusicRows::ROW_H, i, count, std::string(),
-                                   blocked) &&
+                if (MusicRows::row(MusicRows::songRow(detail.tracks[at(i)], detail.id), left,
+                                   y + (float) i * MusicRows::ROW_H, width, MusicRows::ROW_H, i, count, query, blocked) &&
                     MusicRows::doubled()) {
-                    Player::play(detail.tracks, (size_t) i);
+                    Player::play(detail.tracks, at(i));
                 }
             }
             for (int i = std::max(0, first - PREFETCH); i <= std::min(count - 1, last + PREFETCH); i++) {
                 if (i < first || i > last) {
-                    MusicRows::prefetch(detail.tracks[(size_t) i].cover);
+                    MusicRows::prefetch(detail.tracks[at(i)].cover);
                 }
             }
             float footY = y + (float) count * MusicRows::ROW_H;
@@ -321,7 +412,7 @@ namespace PlaylistPage {
             } else if (detail.more() || detail.fetching) {
                 spinner(left, right, footY);
             } else if (count == 0) {
-                message("歌单里还没有歌曲", left, right, footY, STATUS_H);
+                message(hits != nullptr ? "没有找到相关歌曲" : "歌单里还没有歌曲", left, right, footY, STATUS_H);
             }
         }
 
@@ -654,7 +745,19 @@ namespace PlaylistPage {
     void open(std::int64_t id) {
         tab = TAB_SONGS;
         draft.id = 0;
+        finder = Finder();
+        finder.id = id;
+        UiInput::set(FIND_INPUT, "");
         Playlists::open(id);
+    }
+
+    bool find() {
+        if (UiInput::isFocused(FIND_INPUT)) {
+            UiInput::blur();
+            return false;
+        }
+        finder.wanted = true;
+        return true;
     }
 
     void draw(std::int64_t id) {
@@ -681,13 +784,36 @@ namespace PlaylistPage {
         if (tab == TAB_EDIT && !editable(detail)) {
             tab = TAB_SONGS;
         }
+        if (finder.id != id) {
+            bool wanted = finder.wanted;
+            finder = Finder();
+            finder.id = id;
+            finder.wanted = wanted;
+            UiInput::set(FIND_INPUT, "");
+        }
+        if (finder.wanted) {
+            finder.wanted = false;
+            tab = TAB_SONGS;
+            UiInput::focus(FIND_INPUT, FIND_LIMIT);
+            UiInput::selectAll(FIND_INPUT);
+            std::string key = "playlist#" + std::to_string(id) + "#" + std::to_string(tab);
+            if (Page::scrollOffset(key) > tabsOffset - FIND_LEAD) {
+                Page::scrollTo(key, std::max(0.0f, tabsOffset - FIND_LEAD));
+            }
+        }
+        if (finder.held && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+            UiInput::set(FIND_INPUT, "");
+        }
+        finder.held = UiInput::isFocused(FIND_INPUT);
+        std::string query = tab == TAB_SONGS ? Ui::trim(UiInput::get(FIND_INPUT)) : std::string();
+        const std::vector<int>* hits = query.empty() ? nullptr : &hitsFor(detail, folded(query));
         bool commenting = tab == TAB_COMMENTS;
         bool editing = tab == TAB_EDIT;
         const Playlists::Subscribers* subscriberList = tab == TAB_SUBSCRIBERS ? &Playlists::subscribers(id) : nullptr;
         float bodyH = editing               ? editBody(detail, left, right, 0.0f, false, true)
                 : commenting                ? CommentSection::height(Comments::Kind::Playlist, id, width)
                 : subscriberList != nullptr ? subscribersHeight(*subscriberList, width)
-                                            : songsHeight(detail);
+                                            : songsHeight(detail, hits);
         float contentH = bodyOffset + bodyH + MainWindow::contentInset();
         Page::Scroll scroll("playlist#" + std::to_string(id) + "#" + std::to_string(tab), top, bottom, contentH, left,
                             width);
@@ -698,7 +824,15 @@ namespace PlaylistPage {
         }
         float tabsY = y + tabsOffset;
         if (tabsY + Segments::HEIGHT > top && tabsY < bottom) {
-            int next = Segments::draw("playlist", tab, tabItems(detail), left, tabsY, blocked, width);
+            std::vector<Segments::Item> items = tabItems(detail);
+            bool searchable = tab == TAB_SONGS && (!detail.tracks.empty() || !query.empty());
+            float findW = 0.0f;
+            if (searchable) {
+                findW = std::clamp(width - Segments::width(items) - FIND_GAP, std::min(FIND_MIN, width * 0.4f), FIND_W);
+                findField(right - findW, tabsY, findW, blocked);
+            }
+            int next = Segments::draw("playlist", tab, items, left, tabsY, blocked,
+                                      searchable ? width - findW - FIND_GAP : width);
             if (next != tab) {
                 tab = next;
             }
@@ -711,9 +845,13 @@ namespace PlaylistPage {
         } else if (subscriberList != nullptr) {
             subscribers(id, *subscriberList, left, right, bodyY, top, bottom, blocked);
         } else {
-            songs(detail, left, right, bodyY, top, bottom, blocked);
+            songs(detail, hits, query, left, right, bodyY, top, bottom, blocked);
         }
         scroll.end();
+        if (hits != nullptr && detail.more() && !detail.fetching && detail.problem.empty()) {
+            Playlists::more(id);
+            return;
+        }
         bool nearEnd = scroll.offset + (bottom - top) > contentH - LOAD_AHEAD;
         if (!nearEnd) {
             return;

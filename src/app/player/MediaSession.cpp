@@ -1,4 +1,5 @@
 #include "app/player/MediaSession.h"
+#include "app/player/AudioPitch.h"
 #include "app/player/FileStream.h"
 #include "app/player/HttpStream.h"
 
@@ -20,7 +21,7 @@ extern "C" {
 namespace {
     constexpr const char* LOCAL_PREFIX = "file:";
     constexpr int IO_BUFFER = 64 * 1024;
-    constexpr double RING_SECONDS = 2.0;
+    constexpr double RING_SECONDS = 4.0;
     constexpr size_t MAX_FRAMES = 6;
 
     std::uint8_t clampByte(int value) {
@@ -142,6 +143,9 @@ MediaSession::MediaSession(std::string url, std::int64_t size, int sampleRate, b
     quiet();
     ring.assign((size_t) (rate * RING_SECONDS) * 2, 0.0f);
     clockBase = startAt;
+    if (!wantVideo) {
+        AudioPitch::begin(this);
+    }
     if (this->url.rfind(LOCAL_PREFIX, 0) == 0) {
         std::string local = this->url.substr(std::string_view(LOCAL_PREFIX).size());
         stream = std::make_unique<FileStream>(std::filesystem::path(std::u8string(local.begin(), local.end())));
@@ -321,12 +325,17 @@ bool MediaSession::writeAudio(const float* samples, int frameCount) {
         size_t room = capacity - count;
         size_t take = std::min<size_t>(room, (size_t) (frameCount - offset));
         size_t tail = (head + count) % capacity;
+        double at = clockBase + (double) (played + (std::int64_t) count) / rate;
         for (size_t i = 0; i < take; i++) {
             size_t slot = (tail + i) % capacity;
             ring[slot * 2] = samples[(offset + i) * 2];
             ring[slot * 2 + 1] = samples[(offset + i) * 2 + 1];
         }
         count += take;
+        guard.unlock();
+        if (!wantVideo) {
+            AudioPitch::feed(this, samples + (size_t) offset * 2, (int) take, rate, at);
+        }
         offset += (int) take;
     }
     return true;

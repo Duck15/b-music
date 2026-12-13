@@ -1,5 +1,6 @@
 #include "ui/imgui/screens/lyrics/LyricsMotion.h"
 #include "app/music/Lyrics.h"
+#include "app/player/AudioPitch.h"
 #include "app/player/AudioPulse.h"
 #include "app/player/Player.h"
 #include "app/system/Config.h"
@@ -95,6 +96,8 @@ namespace LyricsMotion {
         constexpr float PAN_ROOM = 0.7f;
         constexpr float STEP_MIN = 0.3f;
         constexpr float STEP_MAX = 0.9f;
+        constexpr float PITCH_STEP = 2.5f;
+        constexpr double PITCH_LEAST = 1200.0;
         constexpr float TRAIL_TONE = 0.3f;
         constexpr size_t TRAIL_MAX = 3;
         constexpr double OVERLAP_LEAD = 160.0;
@@ -289,6 +292,10 @@ namespace LyricsMotion {
         float travelTime = 1.0f;
         std::vector<Shot> trail;
         Vec lastStep;
+        float heading = 1.0f;
+        bool retrace = false;
+        int sungStart = 0;
+        int sungSpan = 0;
         Veil veil;
         float bars[AudioPulse::BANDS] = {};
         float kick = 0.0f;
@@ -1492,12 +1499,32 @@ namespace LyricsMotion {
             return box;
         }
 
+        float turnFor() {
+            if (current.interlude || sungSpan <= 0) {
+                return 0.0f;
+            }
+            double from = (double) current.start / 1000.0;
+            double to = std::min(from + (double) current.duration / 1000.0, AudioPitch::reach());
+            if ((to - from) * 1000.0 < std::min((double) current.duration, PITCH_LEAST)) {
+                return 0.0f;
+            }
+            float before = 0.0f;
+            float after = 0.0f;
+            if (!AudioPitch::measure((double) sungStart / 1000.0, (double) (sungStart + sungSpan) / 1000.0, before) ||
+                !AudioPitch::measure(from, to, after)) {
+                return 0.0f;
+            }
+            float change = after - before;
+            return change >= PITCH_STEP ? -1.0f : change <= -PITCH_STEP ? 1.0f : 0.0f;
+        }
+
         Vec stepFor(const Shot& old, float w, float h) {
             Box from = boxOf(old);
             Box to = boxOf(current);
             float gap = std::max(old.size, current.size) * CLEAR_GAP;
             float way = old.way;
-            bool sideways = old.leave == Leave::Pan &&
+            float turn = turnFor();
+            bool sideways = turn == 0.0f && old.leave == Leave::Pan &&
                     (from.right - from.left + to.right - to.left) * 0.5f + gap <= w * PAN_ROOM;
             Vec step;
             if (sideways) {
@@ -1508,9 +1535,10 @@ namespace LyricsMotion {
                 float after = std::max(0.0f, way > 0.0f ? -to.left : to.right);
                 step.x = way * std::clamp(before + after + gap, w * STEP_MIN, w * STEP_MAX);
             } else {
-                if (lastStep.y * way < 0.0f) {
-                    way = -way;
+                if (turn != 0.0f) {
+                    heading = turn;
                 }
+                way = heading;
                 float rows = old.py + (old.height * 0.5f + old.size * CLEAR_PAD - old.cy) * old.zoom;
                 float before = std::max(0.0f, way > 0.0f ? rows : -from.top);
                 float after = std::max(0.0f, way > 0.0f ? -to.top : to.bottom);
@@ -1563,6 +1591,9 @@ namespace LyricsMotion {
         outgoing = Shot();
         trail.clear();
         lastStep = Vec();
+        heading = 1.0f;
+        retrace = false;
+        sungSpan = 0;
         rig = Vec();
         rigFrom = Vec();
         travel = 1.0f;
@@ -1641,6 +1672,9 @@ namespace LyricsMotion {
             outgoing = Shot();
             trail.clear();
             lastStep = Vec();
+            heading = 1.0f;
+            retrace = false;
+            sungSpan = 0;
             rig = Vec();
             rigFrom = Vec();
             travel = 1.0f;
@@ -1651,6 +1685,10 @@ namespace LyricsMotion {
             builtTranslation = translation;
         } else if (target != current.line || swapped) {
             Shot next = build(target, w, translation);
+            if (current.line >= 0 && !current.interlude) {
+                sungStart = current.start;
+                sungSpan = current.duration;
+            }
             bool unsung = current.voice != next.voice;
             for (const Word& word : current.words) {
                 unsung = unsung || word.start >= next.start;
@@ -1690,6 +1728,7 @@ namespace LyricsMotion {
             Vec step;
             if (prior.line >= 0 && partner.line < 0) {
                 step = stepFor(prior, w, h);
+                retrace = step.y * lastStep.y < 0.0f;
                 if (outgoing.line >= 0) {
                     outgoing.px -= step.x;
                     outgoing.py -= step.y;
@@ -1743,8 +1782,9 @@ namespace LyricsMotion {
         float glide = along * along * along * (along * (along * 6.0f - 15.0f) + 10.0f);
         rig = {rigFrom.x * (1.0f - glide), rigFrom.y * (1.0f - glide)};
         bool crowded = partner.line >= 0 || outgoing.line >= 0;
-        for (Shot& past : trail) {
-            if (crowded) {
+        for (size_t i = 0; i < trail.size(); i++) {
+            Shot& past = trail[i];
+            if (crowded || (retrace && i + 1 < trail.size())) {
                 past.shadeFrom = std::max(0.0f, past.shadeFrom - dt / FADE_TIME);
                 past.shadeTo = std::min(past.shadeTo, past.shadeFrom) * (past.shadeFrom > 0.0f ? 1.0f : 0.0f);
             }

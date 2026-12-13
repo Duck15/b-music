@@ -57,9 +57,32 @@ namespace ProxyHttp {
         curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &out.status);
         curl_easy_cleanup(curl);
         out.reached = code == CURLE_OK;
+        out.fault = (int) code;
+        out.proxied = !proxy.empty();
         if (!out.reached) {
             out.body.clear();
         }
         return out;
+    }
+
+    std::string describe(const Response& response) {
+        if (response.reached) {
+            return response.status == 200 ? std::string() : "服务器返回 " + std::to_string(response.status);
+        }
+        switch (response.fault) {
+            case CURLE_COULDNT_RESOLVE_HOST: return "域名解析失败";
+            case CURLE_COULDNT_RESOLVE_PROXY:
+            case CURLE_PROXY: return "无法连接代理";
+            case CURLE_COULDNT_CONNECT: return response.proxied ? "无法连接代理" : "无法连接服务器";
+            case CURLE_OPERATION_TIMEDOUT: return "连接超时";
+            case CURLE_SSL_CONNECT_ERROR: return response.proxied ? "安全连接失败" : "连接被重置，可以开启系统代理后重试";
+            case CURLE_PEER_FAILED_VERIFICATION: return "安全连接失败";
+            case CURLE_SEND_ERROR:
+            case CURLE_RECV_ERROR:
+            case CURLE_GOT_NOTHING:
+            case CURLE_PARTIAL_FILE: return "连接中断";
+            default: break;
+        }
+        return response.fault > 0 ? "网络错误（代码 " + std::to_string(response.fault) + "）" : "网络不可用";
     }
 }
