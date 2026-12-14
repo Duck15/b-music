@@ -45,6 +45,9 @@ namespace Player {
         std::string outputName;
         Mode playMode = Mode::Loop;
         Quality preferred = Quality::Exhigh;
+        std::int64_t qualitySong = 0;
+        MusicSearch::QualityLimits limits;
+        int qualitySerial = 0;
         std::string delivered;
         bool trialClip = false;
         std::string likeLabel;
@@ -184,13 +187,66 @@ namespace Player {
             }
         }
 
-        std::string levelName(const std::string& key) {
+        int levelIndex(const std::string& key) {
             for (int i = 0; i < QUALITY_COUNT; i++) {
                 if (key == LEVEL_KEYS[i]) {
-                    return QUALITY_NAMES[i];
+                    return i;
                 }
             }
-            return std::string();
+            return key == "none" ? -1 : QUALITY_COUNT;
+        }
+
+        std::string levelName(const std::string& key) {
+            int index = levelIndex(key);
+            return index >= 0 && index < QUALITY_COUNT ? QUALITY_NAMES[index] : "";
+        }
+
+        const MusicSearch::QualityLimits* qualitySource() {
+            const auto* song = current();
+            if (!song || !song->file.empty() || song->id <= 0 || Account::restoring()) {
+                return nullptr;
+            }
+            std::int64_t user = Account::profile().userId;
+            if (song->id == qualitySong && limits.userId == user) {
+                return &limits;
+            }
+            return song->limits.userId == user ? &song->limits : nullptr;
+        }
+
+        void refreshQuality() {
+            const auto* song = current();
+            std::int64_t id = song && song->file.empty() && !Account::restoring() ? song->id : 0;
+            std::int64_t user = Account::profile().userId;
+            if (id == qualitySong && user == limits.userId) {
+                return;
+            }
+            if (id > 0 && !Account::signedIn() && MusicApi::hasSession()) {
+                qualitySong = 0;
+                return;
+            }
+            int serial = ++qualitySerial;
+            qualitySong = id;
+            limits = id > 0 && song->limits.userId == user ? song->limits : MusicSearch::QualityLimits{};
+            limits.userId = user;
+            if (id <= 0 || (!limits.play.empty() && !limits.download.empty())) {
+                return;
+            }
+            MusicApi::request<b_music_base_ncm::MusicDetail>(
+                    [id](MusicApi::Client& client) { return client.get_song_detail(id); },
+                    [id, user, serial](MusicApi::Result<b_music_base_ncm::MusicDetail> result) {
+                        const auto* track = current();
+                        if (serial != qualitySerial || Account::restoring() || user != Account::profile().userId ||
+                            !track || track->id != id || !track->file.empty() || !result || result->song_id != id) {
+                            return;
+                        }
+                        if (!result->play_level.empty()) {
+                            limits.play = result->play_level;
+                        }
+                        if (!result->download_level.empty()) {
+                            limits.download = result->download_level;
+                        }
+                        list[at].limits = limits;
+                    });
         }
 
         void report(const char* end) {
@@ -419,6 +475,7 @@ namespace Player {
     }
 
     void poll() {
+        refreshQuality();
         MediaSession::reap(false);
         AudioOutput::revive();
         if (!session) {
@@ -443,6 +500,8 @@ namespace Player {
     }
 
     void stop() {
+        ++qualitySerial;
+        qualitySong = 0;
         listen();
         report("ui");
         saveQueue();
@@ -534,6 +593,8 @@ namespace Player {
     }
 
     void clear() {
+        ++qualitySerial;
+        qualitySong = 0;
         listen();
         report("ui");
         ++ticket;
@@ -760,6 +821,16 @@ namespace Player {
 
     Quality quality() {
         return preferred;
+    }
+
+    bool canPlayQuality(Quality value) {
+        const auto* source = qualitySource();
+        return !source || (int) value <= levelIndex(source->play);
+    }
+
+    bool canDownloadQuality(Quality value) {
+        const auto* source = qualitySource();
+        return !source || (int) value <= levelIndex(source->download);
     }
 
     void setQuality(Quality value) {

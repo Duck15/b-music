@@ -64,6 +64,8 @@ namespace Player {
 
     Quality quality();
     void setQuality(Quality value);
+    bool canPlayQuality(Quality value);
+    bool canDownloadQuality(Quality value);
     const char* qualityName(Quality value);
     const std::string& level();
     bool trial();

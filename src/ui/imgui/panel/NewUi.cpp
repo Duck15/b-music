@@ -843,7 +843,8 @@ namespace NewUi {
         }
         int index = -1;
         for (size_t i = 0; i < options.size() && index < 0; i++) {
-            if (choice->selected(options[i])) {
+            if (choice->selected(options[i]) ||
+                (!choice->optionEnabled(options[i]) && choice->label() == options[i])) {
                 index = (int) i;
             }
         }
@@ -971,11 +972,15 @@ namespace NewUi {
         }
         if (popupOpen && search && popupSearchFocused && !query.empty() && count > 0 &&
             (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false))) {
-            UiSound::request(UiSound::TICK);
-            choice->choose(options.front());
-            if (!popupMulti) {
-                popupOpen = false;
-                endPopupSearch();
+            if (choice->optionEnabled(options.front())) {
+                UiSound::request(UiSound::TICK);
+                choice->choose(options.front());
+                if (!popupMulti) {
+                    popupOpen = false;
+                    endPopupSearch();
+                }
+            } else {
+                UiInput::focus(INPUT_POPUP, 40);
             }
         }
         static std::vector<std::string> measuredLabels;
@@ -1122,7 +1127,9 @@ namespace NewUi {
             }
             bool inView = mouseY >= viewTop && mouseY <= viewTop + viewH;
             bool keyTarget = search && i == 0 && !query.empty() && !rawHit(px, viewTop, sizeX, viewH);
-            bool rowHover = popupOpen && popupDragFrom < 0 && ((hit(rx, ry, rowW, 32) && inView) || keyTarget);
+            bool enabled = choice->optionEnabled(option);
+            bool rowHover = enabled && popupOpen && popupDragFrom < 0 &&
+                            ((hit(rx, ry, rowW, 32) && inView) || keyTarget);
             float hover = UiState::motion("popup#row" + option, rowHover ? 1.0f : 0.0f, 22.0f);
             float lift = UiState::motion("popup#lift" + option, 0.0f, 16.0f);
             if (lift > 0.001f) {
@@ -1132,7 +1139,10 @@ namespace NewUi {
                 UiRender::roundRect(rx + 2, ry + 2, rowW - 4, 28, 8, UiTheme::surfaceRaised());
                 UiRender::alphaMul = savedLiftAlpha;
             }
-            popupRow(option, rx, ry, rowW, textIndent, checkColumn, hover, reorderable);
+            popupRow(option, rx, ry, rowW, textIndent, checkColumn, enabled ? hover : 0.0f, reorderable);
+            if (!enabled) {
+                continue;
+            }
             if (reorderable && accepts && popupDragFrom < 0 && inView && pendingClick && !clickConsumed &&
                 hit(rx + rowW - 26, ry, 26, 32)) {
                 clickConsumed = true;

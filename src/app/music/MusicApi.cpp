@@ -1,4 +1,5 @@
 #include "app/music/MusicApi.h"
+#include "app/music/Account.h"
 #include "app/system/Store.h"
 
 #include <optional>
@@ -10,6 +11,17 @@ namespace MusicApi {
 
         std::unique_ptr<Client> instance;
         std::unique_ptr<AsyncTasks> tasks;
+        thread_local std::int64_t requestUser = -1;
+
+        struct RequestScope {
+            std::int64_t previous;
+
+            explicit RequestScope(std::int64_t user) : previous(std::exchange(requestUser, user)) {}
+
+            ~RequestScope() {
+                requestUser = previous;
+            }
+        };
 
         void restoreSession() {
             std::optional<std::string> sealed = Store::load(SESSION);
@@ -54,13 +66,29 @@ namespace MusicApi {
         return *instance;
     }
 
+    std::int64_t requestUserId() {
+        return requestUser;
+    }
+
     void post(Work work, AsyncTasks::Failure fail) {
         if (!instance || !tasks || !work) {
             return;
         }
         Client* target = instance.get();
-        tasks->run([target, work = std::move(work)](std::stop_token stop) { return work(*target, stop); },
-                   std::move(fail));
+        std::int64_t user = Account::restoring() ? -1 : Account::profile().userId;
+        tasks->run(
+                [target, user, work = std::move(work)](std::stop_token stop) -> AsyncTasks::Continuation {
+                    RequestScope scope(user);
+                    auto next = work(*target, stop);
+                    if (!next) {
+                        return nullptr;
+                    }
+                    return [user, next = std::move(next)] {
+                        RequestScope scope(user);
+                        next();
+                    };
+                },
+                std::move(fail));
     }
 
     bool hasSession() {

@@ -218,6 +218,10 @@ parse_music_detail(const nlohmann::json &song_obj,
   }
 
   if (effective_priv != nullptr && effective_priv->is_object()) {
+    if (j_i64(*effective_priv, "id", m.song_id) == m.song_id) {
+      m.play_level = j_str(*effective_priv, "plLevel");
+      m.download_level = j_str(*effective_priv, "dlLevel");
+    }
     m.fee = j_int(*effective_priv, "fee", j_int(song_obj, "fee", 0));
     m.sp = j_int(*effective_priv, "sp", 7);
     const int st = j_int(*effective_priv, "st", 0);
