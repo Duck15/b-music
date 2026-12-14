@@ -64,6 +64,7 @@ namespace LyricsView {
             float extraGap = 6.0f;
             float creditSize = 13.0f;
             float creditRowH = 21.0f;
+            float creditGap = 3.0f;
             float dotsH = 34.0f;
             float padY = 10.0f;
         };
@@ -157,8 +158,9 @@ namespace LyricsView {
             m.extraSize = m.size * 0.56f;
             m.extraRowH = m.extraSize * 1.5f;
             m.extraGap = m.size * 0.18f;
-            m.creditSize = std::max(12.0f, m.size * 0.42f);
-            m.creditRowH = m.creditSize * 1.6f;
+            m.creditSize = m.extraSize;
+            m.creditRowH = m.extraRowH;
+            m.creditGap = m.extraGap * 0.5f;
             m.dotsH = m.size * 1.1f;
             m.padY = m.size * 0.34f;
             return m;
@@ -917,7 +919,8 @@ namespace LyricsView {
             }
             offsets[i] = cursor;
             float share = item.interlude ? item.shown : 1.0f;
-            cursor += (item.height + m.gap) * share;
+            float stepGap = item.credit ? m.creditGap : m.gap;
+            cursor += (item.height + stepGap) * share;
         }
         float contentHeight = cursor;
 

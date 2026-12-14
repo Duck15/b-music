@@ -315,6 +315,29 @@ namespace TtmlLyrics {
             return out;
         }
 
+        std::string metaValue(const Node& root, std::string_view wanted) {
+            std::vector<const Node*> metas;
+            findAll(root, "meta", metas);
+            std::vector<std::string> values;
+            for (const Node* node : metas) {
+                if (node->attr("key") != wanted) {
+                    continue;
+                }
+                std::string value = trim(node->attr("value"));
+                if (!value.empty() && std::find(values.begin(), values.end(), value) == values.end()) {
+                    values.push_back(std::move(value));
+                }
+            }
+            std::string out;
+            for (size_t i = 0; i < values.size(); i++) {
+                if (i > 0) {
+                    out += " / ";
+                }
+                out += values[i];
+            }
+            return out;
+        }
+
         struct Words {
             std::vector<b_music_base_ncm::DynamicLyricWord> list;
             std::string loose;
@@ -361,7 +384,8 @@ namespace TtmlLyrics {
         };
     }
 
-    std::vector<b_music_base_ncm::LyricLine> parse(std::string_view xml) {
+    Document parse(std::string_view xml) {
+        Document doc;
         std::vector<b_music_base_ncm::LyricLine> lines;
         Reader reader(xml);
         Node root = reader.document();
@@ -370,7 +394,7 @@ namespace TtmlLyrics {
         std::vector<const Node*> bodies;
         findAll(root, "body", bodies);
         if (bodies.empty()) {
-            return lines;
+            return doc;
         }
         std::vector<const Node*> paragraphs;
         findAll(*bodies.front(), "p", paragraphs);
@@ -448,6 +472,11 @@ namespace TtmlLyrics {
             lines.push_back(std::move(line));
         }
         std::stable_sort(lines.begin(), lines.end(), [](const auto& a, const auto& b) { return a.time < b.time; });
-        return lines;
+        doc.lines = std::move(lines);
+        doc.contributor = metaValue(root, "ttmlAuthorGithubLogin");
+        if (doc.contributor.empty()) {
+            doc.contributor = metaValue(root, "ttmlAuthorGithub");
+        }
+        return doc;
     }
 }

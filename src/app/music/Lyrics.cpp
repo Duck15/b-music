@@ -7,6 +7,7 @@
 #include "app/system/Json.h"
 #include "app/system/Notices.h"
 
+#include <core/lyric/lyric.hpp>
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -41,12 +42,21 @@ namespace Lyrics {
             bool ncmDone = false;
             bool ncmFailed = false;
             std::vector<b_music_base_ncm::LyricLine> ncm;
+            std::string ncmLyricUser;
+            std::string ncmTransUser;
             bool ttmlDone = false;
             bool ttmlBusy = false;
             bool ttmlWanted = false;
             int ttmlTries = 0;
             std::chrono::steady_clock::time_point ttmlRetry{};
             std::vector<b_music_base_ncm::LyricLine> ttml;
+            std::string ttmlContributor;
+        };
+
+        struct NcmPayload {
+            std::vector<b_music_base_ncm::LyricLine> lines;
+            std::string lyricUser;
+            std::string transUser;
         };
 
         std::map<std::int64_t, Sources> sources;
@@ -568,8 +578,9 @@ namespace Lyrics {
     }
 
     namespace {
-        void borrowTranslations(std::vector<b_music_base_ncm::LyricLine>& lines,
+        bool borrowTranslations(std::vector<b_music_base_ncm::LyricLine>& lines,
                                 const std::vector<b_music_base_ncm::LyricLine>& from) {
+            bool borrowed = false;
             for (auto& line : lines) {
                 if (!line.translated_lyric.empty()) {
                     continue;
@@ -585,8 +596,31 @@ namespace Lyrics {
                 }
                 if (best != nullptr) {
                     line.translated_lyric = best->translated_lyric;
+                    borrowed = true;
                 }
             }
+            return borrowed;
+        }
+
+        void appendMetaLine(Entry& entry, const std::string& label, const std::string& value) {
+            std::string text = trim(value);
+            if (text.empty()) {
+                return;
+            }
+            Line line;
+            line.text = label + text;
+            line.credit = true;
+            entry.lines.push_back(std::move(line));
+        }
+
+        void appendMetadata(Entry& entry, const std::string& contributor, const std::string& translator,
+                            const char* source) {
+            if (entry.state != State::Ready) {
+                return;
+            }
+            appendMetaLine(entry, "歌词贡献者：", contributor);
+            appendMetaLine(entry, "翻译贡献者：", translator);
+            appendMetaLine(entry, "歌词来源：", source);
         }
 
         void fetchTtml(std::int64_t id);
@@ -618,12 +652,15 @@ namespace Lyrics {
                 if (!needFallback) {
                     plan = Applied::Ncm;
                     next = std::move(ncmEntry);
+                    appendMetadata(next, found.ncmLyricUser,
+                                   next.translated ? found.ncmTransUser : std::string(), "网易云");
                 } else {
                     found.ttmlWanted = true;
                     if (!found.ttml.empty()) {
                         next = convert(found.ttml);
                         if (next.state == State::Ready) {
                             plan = Applied::Ttml;
+                            appendMetadata(next, found.ttmlContributor, std::string(), "AMLL-TTML");
                         }
                     }
                     if (plan == Applied::None) {
@@ -637,6 +674,8 @@ namespace Lyrics {
                         if (!found.ncmFailed) {
                             plan = Applied::Ncm;
                             next = std::move(ncmEntry);
+                            appendMetadata(next, found.ncmLyricUser,
+                                           next.translated ? found.ncmTransUser : std::string(), "网易云");
                         } else {
                             plan = Applied::Failed;
                             next = target->second;
@@ -648,18 +687,24 @@ namespace Lyrics {
                 bool ncmUsable = found.ncmDone && !found.ncmFailed && !found.ncm.empty();
                 if (!found.ttml.empty()) {
                     std::vector<b_music_base_ncm::LyricLine> lines = found.ttml;
+                    bool borrowed = false;
                     if (ncmUsable) {
-                        borrowTranslations(lines, found.ncm);
+                        borrowed = borrowTranslations(lines, found.ncm);
                     }
                     next = convert(lines);
                     if (next.state == State::Ready) {
                         plan = ncmUsable ? Applied::Merged : Applied::Ttml;
+                        appendMetadata(next, found.ttmlContributor,
+                                       (borrowed && next.translated) ? found.ncmTransUser : std::string(),
+                                       "AMLL-TTML");
                     }
                 }
                 if (plan == Applied::None && found.ncmDone) {
                     if (!found.ncmFailed) {
                         plan = Applied::Ncm;
                         next = convert(found.ncm);
+                        appendMetadata(next, found.ncmLyricUser,
+                                       next.translated ? found.ncmTransUser : std::string(), "网易云");
                     } else if (found.ttmlDone) {
                         plan = Applied::Failed;
                         next = target->second;
@@ -723,7 +768,9 @@ namespace Lyrics {
                         }
                         found.ttmlDone = true;
                         if (result && !result->empty()) {
-                            found.ttml = TtmlLyrics::parse(*result);
+                            TtmlLyrics::Document doc = TtmlLyrics::parse(*result);
+                            found.ttml = std::move(doc.lines);
+                            found.ttmlContributor = std::move(doc.contributor);
                         }
                         if (!result && id == current && wantsTtml(found)) {
                             const std::string& reason = result.error().message;
@@ -800,9 +847,19 @@ namespace Lyrics {
         entry.used = ++clock;
         sources[id] = Sources();
         prune();
-        MusicApi::request<std::vector<b_music_base_ncm::LyricLine>>(
-                [id](MusicApi::Client& client) { return client.get_parsed_lyric(id); },
-                [id](MusicApi::Result<std::vector<b_music_base_ncm::LyricLine>> result) {
+        MusicApi::request<NcmPayload>(
+                [id](MusicApi::Client& client) -> MusicApi::Result<NcmPayload> {
+                    auto raw = client.get_lyric(id);
+                    if (!raw) {
+                        return raw.error();
+                    }
+                    NcmPayload payload;
+                    payload.lines = b_music_base_ncm::lyric::parse_lyric(*raw);
+                    payload.lyricUser = std::move(raw->lyric_user);
+                    payload.transUser = std::move(raw->trans_user);
+                    return payload;
+                },
+                [id](MusicApi::Result<NcmPayload> result) {
                     auto source = sources.find(id);
                     if (source == sources.end()) {
                         return;
@@ -810,7 +867,9 @@ namespace Lyrics {
                     source->second.ncmDone = true;
                     source->second.ncmFailed = !result;
                     if (result) {
-                        source->second.ncm = std::move(*result);
+                        source->second.ncm = std::move(result->lines);
+                        source->second.ncmLyricUser = std::move(result->lyricUser);
+                        source->second.ncmTransUser = std::move(result->transUser);
                     }
                     settle(id);
                 });
