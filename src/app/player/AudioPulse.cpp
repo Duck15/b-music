@@ -34,7 +34,9 @@ namespace AudioPulse {
         constexpr int TEMPO_DOUBTS = 4;
         constexpr float TEMPO_STICK = 0.4f;
         constexpr float CONFIDENT = 0.1f;
+    }
 
+    struct Core {
         bool prepared = false;
         float window[SIZE];
         float cosines[SIZE / 2];
@@ -355,54 +357,87 @@ namespace AudioPulse {
             gateLast = mean + SENSITIVITY * spread + MARGIN;
             spreadLast = spread;
         }
+
+        void feed(const float* stereo, int frames, int rate) {
+            if (rate <= 0 || frames <= 0) {
+                return;
+            }
+            if (!prepared) {
+                prepare();
+            }
+            if (rate != activeRate || clearWanted.exchange(false)) {
+                restart(rate);
+            }
+            for (int i = 0; i < frames; i++) {
+                strideSum += (stereo[i * 2] + stereo[i * 2 + 1]) * 0.5f;
+                if (++strideCount < stride) {
+                    continue;
+                }
+                float sample = strideSum / (float) stride;
+                strideSum = 0.0f;
+                strideCount = 0;
+                buffer[filled++] = sample;
+                if (filled == SIZE) {
+                    analyse();
+                    std::copy(buffer + HOP, buffer + SIZE, buffer);
+                    filled = SIZE - HOP;
+                }
+            }
+        }
+
+        void clear() {
+            clearWanted = true;
+            outLevel = 0.0f;
+            outStrength = 0.0f;
+            outTempo = 0.0f;
+            for (std::atomic<float>& band : outBands) {
+                band = 0.0f;
+            }
+        }
+
+        Frame read() {
+            Frame frame;
+            frame.level = outLevel;
+            for (int i = 0; i < BANDS; i++) {
+                frame.bands[i] = outBands[i];
+            }
+            frame.strength = outStrength;
+            frame.beats = outBeats;
+            frame.tempo = outTempo;
+            return frame;
+        }
+    };
+
+    Meter::Meter() : core(std::make_unique<Core>()) {
+    }
+
+    Meter::~Meter() = default;
+
+    void Meter::feed(const float* stereo, int frames, int rate) {
+        core->feed(stereo, frames, rate);
+    }
+
+    void Meter::clear() {
+        core->clear();
+    }
+
+    Frame Meter::read() const {
+        return core->read();
+    }
+
+    namespace {
+        Meter live;
     }
 
     void feed(const float* stereo, int frames, int rate) {
-        if (rate <= 0 || frames <= 0) {
-            return;
-        }
-        if (!prepared) {
-            prepare();
-        }
-        if (rate != activeRate || clearWanted.exchange(false)) {
-            restart(rate);
-        }
-        for (int i = 0; i < frames; i++) {
-            strideSum += (stereo[i * 2] + stereo[i * 2 + 1]) * 0.5f;
-            if (++strideCount < stride) {
-                continue;
-            }
-            float sample = strideSum / (float) stride;
-            strideSum = 0.0f;
-            strideCount = 0;
-            buffer[filled++] = sample;
-            if (filled == SIZE) {
-                analyse();
-                std::copy(buffer + HOP, buffer + SIZE, buffer);
-                filled = SIZE - HOP;
-            }
-        }
+        live.feed(stereo, frames, rate);
     }
 
     void clear() {
-        clearWanted = true;
-        outLevel = 0.0f;
-        outStrength = 0.0f;
-        outTempo = 0.0f;
-        for (std::atomic<float>& band : outBands) {
-            band = 0.0f;
-        }
+        live.clear();
     }
 
     Frame read() {
-        Frame frame;
-        frame.level = outLevel;
-        for (int i = 0; i < BANDS; i++) {
-            frame.bands[i] = outBands[i];
-        }
-        frame.strength = outStrength;
-        frame.beats = outBeats;
-        frame.tempo = outTempo;
-        return frame;
+        return live.read();
     }
 }

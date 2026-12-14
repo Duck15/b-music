@@ -45,7 +45,8 @@ namespace SvgIcon {
         Rows2,
         Rows3,
         Rows5,
-        Clapperboard
+        Clapperboard,
+        Video
     };
 
     constexpr float STROKE = 1.6f;

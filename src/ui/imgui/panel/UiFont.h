@@ -25,7 +25,12 @@ namespace UiFont {
     constexpr int SERIF = STRONG_FALLBACK + MAX_STRONG_FALLBACKS;
     constexpr int SERIF_FALLBACK = SERIF + 1;
     constexpr int MAX_SERIF_FALLBACKS = 5;
-    constexpr int FAMILY_COUNT = SERIF_FALLBACK + MAX_SERIF_FALLBACKS;
+    constexpr int SCROLL_LYRIC = SERIF_FALLBACK + MAX_SERIF_FALLBACKS;
+    constexpr int SCROLL_NOTE = SCROLL_LYRIC + 1;
+    constexpr int MOTION_LYRIC = SCROLL_LYRIC + 2;
+    constexpr int MOTION_NOTE = SCROLL_LYRIC + 3;
+    constexpr int PREVIEW = SCROLL_LYRIC + 4;
+    constexpr int FAMILY_COUNT = PREVIEW + 1;
 
     extern ImFont* baseFonts[FAMILY_COUNT];
     extern std::unordered_map<long long, int> fallbackCache;
@@ -87,6 +92,24 @@ namespace UiFont {
 
         bool same(const FontSet& other) const;
     };
+
+    constexpr int LYRIC_SCROLL = 0;
+    constexpr int LYRIC_MOTION = 1;
+    constexpr int LYRIC_PREVIEW = 2;
+    constexpr int LYRIC_SLOTS = 3;
+
+    struct LyricFont {
+        std::string file;
+        int face = 0;
+        int weight = 0;
+
+        bool operator==(const LyricFont& other) const = default;
+    };
+
+    void requestLyricFont(int slot, const LyricFont& font);
+    bool lyricFontLoaded(int slot);
+    unsigned lyricGeneration();
+    void setFlat(bool on);
 
     int roleFamily(int role);
     void request(const FontSet& set);

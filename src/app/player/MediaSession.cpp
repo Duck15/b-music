@@ -134,16 +134,17 @@ std::string MediaSession::local(const std::string& path) {
     return LOCAL_PREFIX + path;
 }
 
-MediaSession::MediaSession(std::string url, std::int64_t size, int sampleRate, bool video, double start)
+MediaSession::MediaSession(std::string url, std::int64_t size, int sampleRate, bool video, double start, bool analyse)
     : url(std::move(url)),
       expected(size),
       rate(sampleRate > 0 ? sampleRate : 48000),
       wantVideo(video),
+      analysed(analyse && !video),
       startAt(std::max(0.0, start)) {
     quiet();
     ring.assign((size_t) (rate * RING_SECONDS) * 2, 0.0f);
     clockBase = startAt;
-    if (!wantVideo) {
+    if (analysed) {
         AudioPitch::begin(this);
     }
     if (this->url.rfind(LOCAL_PREFIX, 0) == 0) {
@@ -333,7 +334,7 @@ bool MediaSession::writeAudio(const float* samples, int frameCount) {
         }
         count += take;
         guard.unlock();
-        if (!wantVideo) {
+        if (analysed) {
             AudioPitch::feed(this, samples + (size_t) offset * 2, (int) take, rate, at);
         }
         offset += (int) take;

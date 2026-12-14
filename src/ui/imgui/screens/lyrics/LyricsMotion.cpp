@@ -1,11 +1,9 @@
 #include "ui/imgui/screens/lyrics/LyricsMotion.h"
 #include "app/music/Lyrics.h"
-#include "app/player/AudioPitch.h"
-#include "app/player/AudioPulse.h"
-#include "app/player/Player.h"
 #include "app/system/Config.h"
 #include "ui/imgui/panel/UiFont.h"
 #include "ui/imgui/panel/UiRender.h"
+#include "ui/imgui/screens/lyrics/LyricsFeed.h"
 #include "ui/imgui/screens/lyrics/LyricsText.h"
 
 #include <algorithm>
@@ -202,7 +200,7 @@ namespace LyricsMotion {
             float x = 0.0f;
             float base = 0.0f;
             float size = 0.0f;
-            int family = UiFont::MEDIUM;
+            int family = UiFont::MOTION_NOTE;
             float tone = EXTRA_TONE;
         };
 
@@ -285,6 +283,7 @@ namespace LyricsMotion {
         float builtWidth = -1.0f;
         float builtHeight = -1.0f;
         bool builtTranslation = true;
+        unsigned builtFonts = 0;
         float clock = 0.0f;
         Vec rig;
         Vec rigFrom;
@@ -339,7 +338,7 @@ namespace LyricsMotion {
         }
 
         bool translationOn() {
-            return Config::data().value("lyricTranslation", true);
+            return LyricsFeed::translation(Config::data().value("lyricTranslation", true));
         }
 
         struct Unit {
@@ -352,8 +351,8 @@ namespace LyricsMotion {
         void measure(std::vector<Word>& words, float size) {
             for (Word& word : words) {
                 word.size = size;
-                word.width = UiFont::width(word.text, UiFont::SERIF, size);
-                word.fit = UiFont::width(LyricsText::trimmedRight(word.text), UiFont::SERIF, size);
+                word.width = UiFont::width(word.text, UiFont::MOTION_LYRIC, size);
+                word.fit = UiFont::width(LyricsText::trimmedRight(word.text), UiFont::MOTION_LYRIC, size);
             }
         }
 
@@ -452,7 +451,7 @@ namespace LyricsMotion {
                 letter.dx = (signedUnit(seed + (uint32_t) i * 7u) * 0.7f + (lean - 0.35f) * 0.9f) * word.size *
                         ASSEMBLE_SPREAD_X;
                 letter.dy = signedUnit(seed + (uint32_t) i * 13u + 5u) * word.size * ASSEMBLE_SPREAD_Y;
-                letter.w = UiFont::width(parts[i], UiFont::SERIF, word.size);
+                letter.w = UiFont::width(parts[i], UiFont::MOTION_LYRIC, word.size);
                 x += letter.w;
                 word.letters.push_back(std::move(letter));
             }
@@ -509,7 +508,7 @@ namespace LyricsMotion {
                 }
             }
             float rowH = std::round(size * ROW);
-            float baseline = UiFont::lineBaseline(0.0f, rowH, UiFont::SERIF, size);
+            float baseline = UiFont::lineBaseline(0.0f, rowH, UiFont::MOTION_LYRIC, size);
             for (size_t r = 0; r < starts.size(); r++) {
                 size_t from = starts[r];
                 size_t to = r + 1 < starts.size() ? starts[r + 1] : units.size();
@@ -550,7 +549,7 @@ namespace LyricsMotion {
             static const float four[] = {-0.9f, 0.3f, -0.25f, 1.0f};
             const float* table = units.size() == 2 ? two : units.size() == 3 ? three : four;
             float rowH = std::round(size * CASCADE_ROW);
-            float baseline = UiFont::lineBaseline(0.0f, rowH, UiFont::SERIF, size);
+            float baseline = UiFont::lineBaseline(0.0f, rowH, UiFont::MOTION_LYRIC, size);
             for (size_t u = 0; u < units.size(); u++) {
                 float limit = std::max(0.0f, (room - units[u].fit) * 0.5f);
                 float centreX = std::clamp(table[u] * shot.side * room * CASCADE_SPAN * 0.5f, -limit, limit);
@@ -578,8 +577,8 @@ namespace LyricsMotion {
                     float span = 0.0f;
                     for (size_t i = groups[g].first; i <= groups[g].last; i++) {
                         words[i].size = size;
-                        words[i].width = UiFont::width(words[i].text, UiFont::SERIF, size);
-                        words[i].fit = UiFont::width(LyricsText::trimmedRight(words[i].text), UiFont::SERIF, size);
+                        words[i].width = UiFont::width(words[i].text, UiFont::MOTION_LYRIC, size);
+                        words[i].fit = UiFont::width(LyricsText::trimmedRight(words[i].text), UiFont::MOTION_LYRIC, size);
                         span = x + words[i].fit;
                         x += words[i].width;
                     }
@@ -590,7 +589,7 @@ namespace LyricsMotion {
                     size = std::floor(size * room * SOLO_FILL / span);
                     span = fit();
                 }
-                float baseline = UiFont::lineBaseline(0.0f, rowH, UiFont::SERIF, size) - rowH * 0.5f;
+                float baseline = UiFont::lineBaseline(0.0f, rowH, UiFont::MOTION_LYRIC, size) - rowH * 0.5f;
                 float x = -span * 0.5f;
                 for (size_t i = groups[g].first; i <= groups[g].last; i++) {
                     words[i].x = x;
@@ -664,8 +663,8 @@ namespace LyricsMotion {
                 echo.size = size;
                 echo.start = word.start;
                 echo.duration = word.duration;
-                echo.width = UiFont::width(echo.text, UiFont::SERIF, size);
-                echo.advance = UiFont::width(word.text, UiFont::SERIF, size);
+                echo.width = UiFont::width(echo.text, UiFont::MOTION_LYRIC, size);
+                echo.advance = UiFont::width(word.text, UiFont::MOTION_LYRIC, size);
                 total += echo.advance;
                 echoes.push_back(std::move(echo));
             }
@@ -700,7 +699,7 @@ namespace LyricsMotion {
                                    : -span * 0.5f;
                     for (size_t i = from; i < to; i++) {
                         echoes[i].x = x;
-                        echoes[i].base = shot.bottom + UiFont::lineBaseline(0.0f, rowH, UiFont::SERIF, size);
+                        echoes[i].base = shot.bottom + UiFont::lineBaseline(0.0f, rowH, UiFont::MOTION_LYRIC, size);
                         x += echoes[i].advance;
                     }
                     shot.bottom += rowH;
@@ -715,7 +714,7 @@ namespace LyricsMotion {
         }
 
         bool overlapping(int index) {
-            const std::vector<Lyrics::Line>& lines = Lyrics::lines();
+            const std::vector<Lyrics::Line>& lines = LyricsFeed::lines();
             const Lyrics::Line& line = lines[(size_t) index];
             for (int i = index - 1; i >= 0 && i >= index - 3; i--) {
                 const Lyrics::Line& before = lines[(size_t) i];
@@ -735,10 +734,10 @@ namespace LyricsMotion {
         bool duetSong() {
             static unsigned checked = ~0u;
             static bool found = false;
-            if (checked != Lyrics::revision()) {
-                checked = Lyrics::revision();
+            if (checked != LyricsFeed::revision()) {
+                checked = LyricsFeed::revision();
                 found = false;
-                for (const Lyrics::Line& line : Lyrics::lines()) {
+                for (const Lyrics::Line& line : LyricsFeed::lines()) {
                     found = found || line.duet;
                 }
             }
@@ -771,11 +770,10 @@ namespace LyricsMotion {
         }
 
         std::string titleKey() {
-            const MusicSearch::Song* song = Player::current();
-            if (song == nullptr) {
+            std::string name = LyricsFeed::title();
+            if (name.empty()) {
                 return std::string();
             }
-            std::string name = song->name;
             for (const char* cut : {" (", "(", "\xEF\xBC\x88", " - ", " feat", " ft.", "[", "\xE3\x80\x90"}) {
                 size_t at = name.find(cut);
                 if (at != std::string::npos && at > 0) {
@@ -825,7 +823,7 @@ namespace LyricsMotion {
 
         Shot build(int index, float w, bool translation) {
             Shot shot;
-            const std::vector<Lyrics::Line>& lines = Lyrics::lines();
+            const std::vector<Lyrics::Line>& lines = LyricsFeed::lines();
             if (index < 0 || index >= (int) lines.size()) {
                 return shot;
             }
@@ -1028,13 +1026,13 @@ namespace LyricsMotion {
             float extra = std::clamp(std::round(base * EXTRA_RATIO), EXTRA_MIN, EXTRA_MAX);
             addEchoes(shot, line, room);
             if (translation) {
-                addNotes(shot, line.translation, UiFont::MEDIUM, extra, EXTRA_TONE, room);
+                addNotes(shot, line.translation, UiFont::MOTION_NOTE, extra, EXTRA_TONE, room);
             }
             return shot;
         }
 
         int lineAt(double ms) {
-            const std::vector<Lyrics::Line>& lines = Lyrics::lines();
+            const std::vector<Lyrics::Line>& lines = LyricsFeed::lines();
             int found = -1;
             for (int i = 0; i < (int) lines.size(); i++) {
                 if (lines[(size_t) i].credit) {
@@ -1049,7 +1047,7 @@ namespace LyricsMotion {
         }
 
         int targetAt(double ms) {
-            const std::vector<Lyrics::Line>& lines = Lyrics::lines();
+            const std::vector<Lyrics::Line>& lines = LyricsFeed::lines();
             int now = lineAt(ms + LEAD_MS);
             int ahead = lineAt(ms + LEAD_MAX);
             if (ahead == now) {
@@ -1275,10 +1273,10 @@ namespace LyricsMotion {
                 for (int d = 0; d < 4; d++) {
                     float ox = d == 0 ? spread : d == 1 ? -spread : 0.0f;
                     float oy = d == 2 ? spread : d == 3 ? -spread : 0.0f;
-                    glyphs(letter.text, x + ox, y + oy, size, halo, UiFont::SERIF, still);
+                    glyphs(letter.text, x + ox, y + oy, size, halo, UiFont::MOTION_LYRIC, still);
                 }
             }
-            glyphs(letter.text, x, y, size, white(shown), UiFont::SERIF, still);
+            glyphs(letter.text, x, y, size, white(shown), UiFont::MOTION_LYRIC, still);
         }
 
         void shroud(float strength) {
@@ -1366,7 +1364,7 @@ namespace LyricsMotion {
                 return;
             }
             glyphs(LyricsText::trimmedRight(word.text), lens.x(pivot + pose.dx + (word.x - pivot) * pose.scale), y,
-                   size, white(shown), UiFont::SERIF, pixels);
+                   size, white(shown), UiFont::MOTION_LYRIC, pixels);
         }
 
         void drawEcho(const Echo& echo, const Lens& lens, double ms, float alpha, float extras) {
@@ -1381,7 +1379,7 @@ namespace LyricsMotion {
             float scale = 1.0f + ECHO_POP * (1.0f - easeOut(t / ECHO_SETTLE));
             float x = lens.x(echo.x + echo.width * 0.5f) - echo.width * lens.zoom * scale * 0.5f;
             glyphs(echo.text, x, lens.y(echo.base), echo.size * lens.zoom * scale,
-                   white(alpha * tone * smooth(t / ECHO_IN) * std::max(extras, live)), UiFont::SERIF,
+                   white(alpha * tone * smooth(t / ECHO_IN) * std::max(extras, live)), UiFont::MOTION_LYRIC,
                    echo.size * lens.zoom);
         }
 
@@ -1492,14 +1490,14 @@ namespace LyricsMotion {
                 return 0.0f;
             }
             double from = (double) current.start / 1000.0;
-            double to = std::min(from + (double) current.duration / 1000.0, AudioPitch::reach());
+            double to = std::min(from + (double) current.duration / 1000.0, LyricsFeed::pitchReach());
             if ((to - from) * 1000.0 < std::min((double) current.duration, PITCH_LEAST)) {
                 return 0.0f;
             }
             float before = 0.0f;
             float after = 0.0f;
-            if (!AudioPitch::measure((double) sungStart / 1000.0, (double) (sungStart + sungSpan) / 1000.0, before) ||
-                !AudioPitch::measure(from, to, after)) {
+            if (!LyricsFeed::pitch((double) sungStart / 1000.0, (double) (sungStart + sungSpan) / 1000.0, before) ||
+                !LyricsFeed::pitch(from, to, after)) {
                 return 0.0f;
             }
             float change = after - before;
@@ -1573,6 +1571,62 @@ namespace LyricsMotion {
         }
     }
 
+    namespace {
+        struct Scene {
+            Shot current;
+            Shot partner;
+            Shot outgoing;
+            unsigned builtRevision = ~0u;
+            std::int64_t builtSong = 0;
+            float builtWidth = -1.0f;
+            float builtHeight = -1.0f;
+            bool builtTranslation = true;
+            unsigned builtFonts = 0;
+            float clock = 0.0f;
+            Vec rig;
+            Vec rigFrom;
+            float travel = 1.0f;
+            float travelTime = 1.0f;
+            std::vector<Shot> trail;
+            Vec lastStep;
+            float heading = 1.0f;
+            bool retrace = false;
+            int sungStart = 0;
+            int sungSpan = 0;
+            float bars[AudioPulse::BANDS] = {};
+            float kick = 0.0f;
+            uint32_t beatSeen = 0;
+        };
+
+        Scene parked;
+    }
+
+    void swapScene() {
+        std::swap(current, parked.current);
+        std::swap(partner, parked.partner);
+        std::swap(outgoing, parked.outgoing);
+        std::swap(builtRevision, parked.builtRevision);
+        std::swap(builtSong, parked.builtSong);
+        std::swap(builtWidth, parked.builtWidth);
+        std::swap(builtHeight, parked.builtHeight);
+        std::swap(builtTranslation, parked.builtTranslation);
+        std::swap(builtFonts, parked.builtFonts);
+        std::swap(clock, parked.clock);
+        std::swap(rig, parked.rig);
+        std::swap(rigFrom, parked.rigFrom);
+        std::swap(travel, parked.travel);
+        std::swap(travelTime, parked.travelTime);
+        std::swap(trail, parked.trail);
+        std::swap(lastStep, parked.lastStep);
+        std::swap(heading, parked.heading);
+        std::swap(retrace, parked.retrace);
+        std::swap(sungStart, parked.sungStart);
+        std::swap(sungSpan, parked.sungSpan);
+        std::swap(bars, parked.bars);
+        std::swap(kick, parked.kick);
+        std::swap(beatSeen, parked.beatSeen);
+    }
+
     void reset() {
         current = Shot();
         partner = Shot();
@@ -1590,9 +1644,9 @@ namespace LyricsMotion {
     }
 
     void draw(float x, float y, float w, float h, float alpha) {
-        float dt = std::clamp(UiRender::deltaTime(), 0.0f, 0.05f);
+        float dt = std::clamp(LyricsFeed::delta(), 0.0f, 0.05f);
         clock += dt;
-        AudioPulse::Frame pulse = AudioPulse::read();
+        AudioPulse::Frame pulse = LyricsFeed::pulse();
         if (pulse.beats != beatSeen) {
             beatSeen = pulse.beats;
             kick = std::max(kick, pulse.strength);
@@ -1601,16 +1655,17 @@ namespace LyricsMotion {
         for (int i = 0; i < AudioPulse::BANDS; i++) {
             bars[i] = follow(bars[i], pulse.bands[i], pulse.bands[i] > bars[i] ? BAR_RISE : BAR_FALL, dt);
         }
-        if (w < 80.0f || h < 80.0f || Lyrics::lines().empty()) {
+        if (w < 80.0f || h < 80.0f || LyricsFeed::lines().empty()) {
             return;
         }
-        double ms = Player::position() * 1000.0;
-        unsigned revision = Lyrics::revision();
-        std::int64_t song = Lyrics::song();
+        double ms = LyricsFeed::position() * 1000.0;
+        unsigned revision = LyricsFeed::revision();
+        std::int64_t song = LyricsFeed::song();
         bool translation = translationOn();
         int target = targetAt(ms);
+        unsigned fonts = UiFont::lyricGeneration();
         bool resized = std::fabs(w - builtWidth) > 0.5f || std::fabs(h - builtHeight) > 0.5f ||
-                translation != builtTranslation;
+                translation != builtTranslation || fonts != builtFonts;
         bool stale = revision != builtRevision || resized;
         bool swapped = stale && !resized && builtRevision != ~0u && song == builtSong && current.placed &&
                 current.line >= 0;
@@ -1671,6 +1726,7 @@ namespace LyricsMotion {
             builtWidth = w;
             builtHeight = h;
             builtTranslation = translation;
+            builtFonts = fonts;
         } else if (target != current.line || swapped) {
             Shot next = build(target, w, translation);
             if (current.line >= 0 && !current.interlude) {

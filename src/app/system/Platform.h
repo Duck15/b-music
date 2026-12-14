@@ -13,6 +13,7 @@ namespace Platform {
     };
 
     std::filesystem::path musicFolder();
+    std::filesystem::path videosFolder();
     std::filesystem::path downloadsFolder();
     std::vector<std::filesystem::path> musicLibrary();
     std::vector<Drive> fixedDrives();

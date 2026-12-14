@@ -1,5 +1,7 @@
 #include "ui/imgui/screens/lyrics/LyricsView.h"
 #include "ui/imgui/screens/lyrics/DesktopLyrics.h"
+#include "ui/imgui/screens/lyrics/LyricsExport.h"
+#include "ui/imgui/screens/lyrics/LyricsFeed.h"
 #include "ui/imgui/screens/lyrics/LyricsMotion.h"
 #include "ui/imgui/screens/lyrics/LyricsText.h"
 #include "app/music/Lyrics.h"
@@ -130,6 +132,7 @@ namespace LyricsView {
         unsigned builtRevision = ~0u;
         float builtWidth = -1.0f;
         bool builtTranslation = true;
+        unsigned builtFonts = 0;
         int translationState = -1;
         int scrollIndex = -1;
         bool placed = false;
@@ -254,7 +257,7 @@ namespace LyricsView {
             if (translationState < 0) {
                 translationState = Config::data().value("lyricTranslation", true) ? 1 : 0;
             }
-            return translationState == 1;
+            return LyricsFeed::translation(translationState == 1);
         }
 
         void setTranslation(bool on) {
@@ -506,7 +509,7 @@ namespace LyricsView {
             }
             if (item.credit) {
                 std::vector<Row> rows;
-                textRows(line.text, UiFont::MEDIUM, m.creditSize, m.creditRowH, 0.0f, maxWidth, rows);
+                textRows(line.text, UiFont::SCROLL_NOTE, m.creditSize, m.creditRowH, 0.0f, maxWidth, rows);
                 item.rows = std::move(rows);
                 item.height = (float) item.rows.size() * m.creditRowH;
                 item.shown = 1.0f;
@@ -531,18 +534,18 @@ namespace LyricsView {
             } else {
                 tokens = plainTokens(line.text);
             }
-            measure(tokens, UiFont::STRONG, m.size);
+            measure(tokens, UiFont::SCROLL_LYRIC, m.size);
             flow(tokens, maxWidth, m.rowH, item.rows);
             float height = (float) item.rows.size() * m.rowH;
             if (translation && !line.translation.empty()) {
-                textRows(line.translation, UiFont::MEDIUM, m.extraSize, m.extraRowH, height + m.extraGap, maxWidth,
+                textRows(line.translation, UiFont::SCROLL_NOTE, m.extraSize, m.extraRowH, height + m.extraGap, maxWidth,
                          item.extra);
                 height += m.extraGap + (float) item.extra.size() * m.extraRowH;
             }
             std::vector<Token> echo = backTokens(line);
             if (!echo.empty()) {
                 item.backTimed = !line.backgroundWords.empty();
-                measure(echo, UiFont::MEDIUM, m.backSize);
+                measure(echo, UiFont::SCROLL_NOTE, m.backSize);
                 flow(echo, maxWidth, m.backRowH, item.back);
                 for (Row& row : item.back) {
                     row.y += height + m.backGap;
@@ -552,7 +555,7 @@ namespace LyricsView {
                     item.duration = std::max(item.duration, word.start + word.duration - line.start);
                 }
                 if (translation && !line.backgroundTranslation.empty()) {
-                    textRows(line.backgroundTranslation, UiFont::MEDIUM, m.noteSize, m.noteRowH, height + m.noteGap,
+                    textRows(line.backgroundTranslation, UiFont::SCROLL_NOTE, m.noteSize, m.noteRowH, height + m.noteGap,
                              maxWidth, item.note);
                     height += m.noteGap + (float) item.note.size() * m.noteRowH;
                 }
@@ -575,7 +578,7 @@ namespace LyricsView {
         }
 
         void build(float width, const Metrics& m, unsigned revision, bool translation) {
-            const std::vector<Lyrics::Line>& lines = Lyrics::lines();
+            const std::vector<Lyrics::Line>& lines = LyricsFeed::lines();
             float maxWidth = std::max(80.0f, width - PAD_X * 2.0f);
             std::vector<Item> next;
             next.reserve(lines.size());
@@ -600,12 +603,15 @@ namespace LyricsView {
                 browse = 0.0f;
                 browseShown = 0.0f;
                 reveal = 0.0f;
-                closeLyricMenu();
+                if (!LyricsFeed::offline()) {
+                    closeLyricMenu();
+                }
             }
             items = std::move(next);
             builtRevision = revision;
             builtWidth = width;
             builtTranslation = translation;
+            builtFonts = UiFont::lyricGeneration();
         }
 
         int indexAt(double ms) {
@@ -690,12 +696,12 @@ namespace LyricsView {
                     for (int d = 0; d < 4; d++) {
                         float ox = d == 0 ? spread : d == 1 ? -spread : 0.0f;
                         float oy = d == 2 ? spread : d == 3 ? -spread : 0.0f;
-                        UiFont::drawOnBaselineMasked(pieces[i], cursor + ox, y + oy, 0xFFFFFFFFu, UiFont::STRONG, size,
+                        UiFont::drawOnBaselineMasked(pieces[i], cursor + ox, y + oy, 0xFFFFFFFFu, UiFont::SCROLL_LYRIC, size,
                                                      halo);
                     }
                 }
-                UiFont::drawOnBaselineMasked(pieces[i], cursor, y, 0xFFFFFFFFu, UiFont::STRONG, size, mask);
-                cursor += UiFont::width(pieces[i], UiFont::STRONG, size);
+                UiFont::drawOnBaselineMasked(pieces[i], cursor, y, 0xFFFFFFFFu, UiFont::SCROLL_LYRIC, size, mask);
+                cursor += UiFont::width(pieces[i], UiFont::SCROLL_LYRIC, size);
             }
         }
 
@@ -704,7 +710,7 @@ namespace LyricsView {
             float dim = item.dim * fade;
             float feather = m.size * FEATHER;
             for (const Row& row : item.rows) {
-                float base = UiFont::lineBaseline(top + row.y, m.rowH, UiFont::STRONG, m.size);
+                float base = UiFont::lineBaseline(top + row.y, m.rowH, UiFont::SCROLL_LYRIC, m.size);
                 for (const Token& token : row.tokens) {
                     float p = live ? progressOf(token, ms) : 1.0f;
                     float x = left + alignOf(row) + token.x;
@@ -719,7 +725,7 @@ namespace LyricsView {
                         drawEmphasis(token, x, base - lift, p, item.focus, m.size, mask, lift);
                     } else {
                         UiFont::drawOnBaselineMasked(trimmedRight(token.text), x, base - lift, 0xFFFFFFFFu,
-                                                     UiFont::STRONG, m.size, mask);
+                                                     UiFont::SCROLL_LYRIC, m.size, mask);
                     }
                     UiFont::setShift(lineShift);
                 }
@@ -770,13 +776,13 @@ namespace LyricsView {
         void drawBack(const Item& item, float left, float top, double ms, bool timed, float fade, const Metrics& m) {
             float rest = item.dim * 0.92f;
             if (!timed || !item.backTimed) {
-                drawRows(item.back, left, top, m.backRowH, UiFont::MEDIUM, m.backSize,
+                drawRows(item.back, left, top, m.backRowH, UiFont::SCROLL_NOTE, m.backSize,
                          (rest + (0.74f - rest) * item.focus) * fade);
                 return;
             }
             float feather = m.backSize * FEATHER;
             for (const Row& row : item.back) {
-                float base = UiFont::lineBaseline(top + row.y, m.backRowH, UiFont::MEDIUM, m.backSize);
+                float base = UiFont::lineBaseline(top + row.y, m.backRowH, UiFont::SCROLL_NOTE, m.backSize);
                 for (const Token& token : row.tokens) {
                     float p = progressOf(token, ms);
                     float x = left + alignOf(row) + token.x;
@@ -785,7 +791,7 @@ namespace LyricsView {
                     mask.feather = feather;
                     mask.lit = (rest + (0.86f - rest) * item.focus) * fade;
                     mask.dim = rest * fade;
-                    UiFont::drawOnBaselineMasked(trimmedRight(token.text), x, base, 0xFFFFFFFFu, UiFont::MEDIUM,
+                    UiFont::drawOnBaselineMasked(trimmedRight(token.text), x, base, 0xFFFFFFFFu, UiFont::SCROLL_NOTE,
                                                  m.backSize, mask);
                 }
             }
@@ -917,8 +923,10 @@ namespace LyricsView {
             float panelX = 0.0f;
             float desktopY = 0.0f;
             float modeY = 0.0f;
+            float exportY = 0.0f;
             bool translation = false;
             bool desktop = false;
+            bool exporting = false;
         };
 
         Rail railFor(float x, float y, float w, float h) {
@@ -931,6 +939,8 @@ namespace LyricsView {
             rail.desktop = DesktopLyrics::supported();
             rail.desktopY = rail.volumeY - TOGGLE - TOGGLE_GAP;
             rail.modeY = (rail.desktop ? rail.desktopY : rail.volumeY) - TOGGLE - TOGGLE_GAP;
+            rail.exporting = LyricsExport::available() || LyricsExport::running();
+            rail.exportY = rail.modeY - TOGGLE - TOGGLE_GAP;
             return rail;
         }
 
@@ -939,6 +949,7 @@ namespace LyricsView {
                     (rail.desktop && NewUi::rawHit(rail.x, rail.desktopY, TOGGLE, TOGGLE)) ||
                     NewUi::rawHit(rail.x, rail.volumeY, TOGGLE, TOGGLE) ||
                     NewUi::rawHit(rail.x, rail.modeY, TOGGLE, TOGGLE) ||
+                    (rail.exporting && NewUi::rawHit(rail.x, rail.exportY, TOGGLE, TOGGLE)) ||
                     ((volumeOpen || volumeDrag) && NewUi::rawHit(rail.panelX, rail.volumeY, VOLUME_W, TOGGLE));
         }
 
@@ -960,6 +971,24 @@ namespace LyricsView {
             }
         }
 
+        void exportButton(float x, float y, bool blocked) {
+            bool busy = LyricsExport::running();
+            bool hovered = !blocked && NewUi::hit(x, y, TOGGLE, TOGGLE);
+            float glow = UiState::motion("lyrics#export", hovered ? 1.0f : 0.0f, 18.0f);
+            float active = UiState::motion("lyrics#exportOn", busy ? 1.0f : 0.0f, 14.0f);
+            float base = 0.4f + 0.52f * active;
+            SvgIcon::draw(SvgIcon::Shape::Video, x + TOGGLE * 0.5f, y + TOGGLE * 0.5f, 17.0f,
+                          white(base + (1.0f - base) * 0.45f * glow));
+            if (hovered) {
+                UiCursor::hand();
+                Page::tooltip(busy ? "查看导出进度" : "导出歌词视频", x, y, TOGGLE, TOGGLE);
+            }
+            if (!blocked && NewUi::click(x, y, TOGGLE, TOGGLE)) {
+                UiSound::request(UiSound::TICK);
+                LyricsExport::open();
+            }
+        }
+
         void drawRail(const Rail& rail, bool blocked) {
             if (rail.translation) {
                 translationButton(rail.x, rail.translationY, blocked);
@@ -970,6 +999,9 @@ namespace LyricsView {
                 desktopButton(rail.x, rail.desktopY, blocked);
             }
             modeButton(rail.x, rail.modeY, blocked);
+            if (rail.exporting) {
+                exportButton(rail.x, rail.exportY, blocked);
+            }
         }
     }
 
@@ -1001,6 +1033,10 @@ namespace LyricsView {
             x -= TOGGLE + TOGGLE_GAP;
         }
         modeButton(x, y, blocked);
+        if (LyricsExport::available() || LyricsExport::running()) {
+            x -= TOGGLE + TOGGLE_GAP;
+            exportButton(x, y, blocked);
+        }
         return x;
     }
 
@@ -1030,8 +1066,267 @@ namespace LyricsView {
         reveal = 0.0f;
     }
 
+    namespace {
+        struct Scene {
+            std::vector<Item> items;
+            unsigned builtRevision = ~0u;
+            float builtWidth = -1.0f;
+            bool builtTranslation = true;
+            unsigned builtFonts = 0;
+            int scrollIndex = -1;
+            bool placed = false;
+            bool browsing = false;
+            float browse = 0.0f;
+            float browseShown = 0.0f;
+            float idle = 0.0f;
+            float reveal = 0.0f;
+            float clock = 0.0f;
+        };
+
+        Scene parked;
+
+        void swapScene() {
+            std::swap(items, parked.items);
+            std::swap(builtRevision, parked.builtRevision);
+            std::swap(builtWidth, parked.builtWidth);
+            std::swap(builtTranslation, parked.builtTranslation);
+            std::swap(builtFonts, parked.builtFonts);
+            std::swap(scrollIndex, parked.scrollIndex);
+            std::swap(placed, parked.placed);
+            std::swap(browsing, parked.browsing);
+            std::swap(browse, parked.browse);
+            std::swap(browseShown, parked.browseShown);
+            std::swap(idle, parked.idle);
+            std::swap(reveal, parked.reveal);
+            std::swap(clock, parked.clock);
+        }
+
+        void scroll(float x, float y, float w, float h, float alpha, bool blocked, float dt, const Metrics& m) {
+            bool offline = LyricsFeed::offline();
+            unsigned revision = LyricsFeed::revision();
+            bool translation = translationOn();
+            if (revision != builtRevision || std::fabs(w - builtWidth) > 0.5f || translation != builtTranslation ||
+                UiFont::lyricGeneration() != builtFonts) {
+                build(w, m, revision, translation);
+            }
+            if (items.empty()) {
+                if (!offline) {
+                    closeLyricMenu();
+                }
+                return;
+            }
+            bool synced = LyricsFeed::synced();
+            double ms = LyricsFeed::position() * 1000.0;
+            int highlight = synced ? indexAt(ms) : -1;
+            int target = synced ? indexAt(ms + LEAD_MS) : -1;
+            reveal = approach(reveal, 1.0f, 5.0f, dt);
+
+            std::vector<float> offsets(items.size(), 0.0f);
+            float cursor = 0.0f;
+            bool creditsStarted = false;
+            for (size_t i = 0; i < items.size(); i++) {
+                Item& item = items[i];
+                if (item.interlude) {
+                    bool live = synced && interludeLive(item, ms) && (int) i == highlight;
+                    item.shown = approach(item.shown, live ? 1.0f : 0.0f, 9.0f, dt);
+                }
+                if (item.credit && !creditsStarted) {
+                    creditsStarted = true;
+                    cursor += m.gap * 0.8f;
+                }
+                offsets[i] = cursor;
+                float share = item.interlude ? item.shown : 1.0f;
+                float stepGap = item.credit ? m.creditGap : m.gap;
+                cursor += (item.height + stepGap) * share;
+            }
+            float contentHeight = cursor;
+
+            scrollIndex = target;
+
+            float anchor = synced ? h * ANCHOR : m.padY * 2.0f;
+            float origin = synced && scrollIndex >= 0 ? offsets[(size_t) scrollIndex] : 0.0f;
+
+            Rail rail = railFor(x, y, w, h);
+            bool onToggle = !offline && overRail(rail);
+            bool inside = NewUi::hit(x, y, w, h);
+            float wheel = !blocked && inside && !onToggle ? NewUi::wheel() : 0.0f;
+            if (wheel != 0.0f) {
+                browsing = true;
+                idle = 0.0f;
+                browse += wheel * m.rowH * WHEEL_ROWS;
+            }
+            bool menuOpen = !offline && NewUi::menuOwner == LYRIC_MENU;
+            if (!menuOpen && !offline) {
+                menuLine = -1;
+            }
+            if (browsing) {
+                if (!menuOpen) {
+                    idle += dt;
+                }
+                float low = h * 0.5f - (anchor + contentHeight - origin);
+                float high = h * 0.5f - anchor + origin;
+                browse = std::clamp(browse, std::min(low, 0.0f), std::max(high, 0.0f));
+                if (idle > IDLE_RETURN && synced) {
+                    browsing = false;
+                    browse = 0.0f;
+                }
+            }
+            browseShown = approach(browseShown, browsing ? browse : 0.0f, 16.0f, dt);
+
+            for (size_t i = 0; i < items.size(); i++) {
+                float goal = anchor + offsets[i] - origin;
+                items[i].goal = goal;
+                if (!placed) {
+                    items[i].y = goal;
+                    items[i].velocity = 0.0f;
+                } else {
+                    integrate(items[i], goal, dt);
+                }
+            }
+            placed = true;
+
+            float left = x + PAD_X;
+            float viewTop = y;
+            float viewBottom = y + h;
+            float fadeIn = reveal * alpha;
+            int hovered = -1;
+            int clicked = -1;
+            UiRender::scissor(x - PAD_X, y, w + PAD_X * 2.0f, h);
+            for (size_t i = 0; i < items.size(); i++) {
+                Item& item = items[i];
+                int distance = highlight < 0 ? (int) i + 1 : std::abs((int) i - highlight);
+                float top = y + item.y + browseShown;
+                float span = item.interlude ? item.height * item.shown : item.height;
+                float bottom = top + span;
+                bool visible = bottom >= viewTop - m.rowH && top <= viewBottom + m.rowH;
+                float fade = edgeFade(top, bottom, viewTop, viewBottom) * fadeIn;
+                bool over = visible && !blocked && !onToggle && !item.credit && span > 1.0f &&
+                        NewUi::hit(x, std::max(viewTop, top - m.padY), w, span + m.padY * 2.0f);
+                bool picked = menuOpen && (int) i == menuLine;
+                item.hover = approach(item.hover, (over || picked) ? 1.0f : 0.0f, 14.0f, dt);
+                bool sung = synced && !item.interlude && !item.credit && ms >= (double) item.start &&
+                        ms < (double) item.start + (double) item.duration;
+                bool focused = ((int) i == highlight || sung) && !item.credit;
+                item.focus = approach(item.focus, focused ? 1.0f : 0.0f, 8.5f, dt);
+                float blurGoal = browsing || !synced || item.credit || over || picked || focused ? 0.0f : blurFor(distance);
+                item.blur = approach(item.blur, blurGoal, 7.0f, dt);
+                item.dim = approach(item.dim, browsing || !synced || over || picked ? BROWSE : INACTIVE, 6.0f, dt);
+                if (!visible || fade <= 0.002f) {
+                    continue;
+                }
+                lineShift = (item.y - item.goal) + (browseShown - (browsing ? browse : 0.0f));
+                rowSpan = item.right ? w - PAD_X * 2.0f : 0.0f;
+                UiFont::setShift(lineShift);
+                if (over) {
+                    hovered = (int) i;
+                }
+                if (item.hover > 0.01f) {
+                    UiRender::roundRect(x - PAD_X * 0.25f, top - m.padY, w, span + m.padY * 2.0f, 14.0f,
+                                        white(0.08f * item.hover * fade));
+                }
+                if (item.interlude) {
+                    if (item.shown > 0.01f) {
+                        drawDots(item, left, top, ms, fade, m);
+                    }
+                    continue;
+                }
+                if (item.credit) {
+                    drawRows(item.rows, left, top, m.creditRowH, UiFont::SCROLL_NOTE, m.creditSize, 0.42f * fade);
+                    continue;
+                }
+                bool live = (int) i == highlight || sung;
+                if (item.dynamic && item.focus > 0.01f) {
+                    drawDynamic(item, left, top, ms, live, fade, m);
+                } else {
+                    drawRows(item.rows, left, top, m.rowH, UiFont::SCROLL_LYRIC, m.size,
+                             (item.dim + (1.0f - item.dim) * item.focus) * fade);
+                }
+                float extraAlpha = (item.dim * 0.92f + (0.74f - item.dim * 0.92f) * item.focus) * fade;
+                drawRows(item.extra, left, top, m.extraRowH, UiFont::SCROLL_NOTE, m.extraSize, extraAlpha);
+                if (!item.back.empty()) {
+                    drawBack(item, left, top, ms, synced, fade, m);
+                    drawRows(item.note, left, top, m.noteRowH, UiFont::SCROLL_NOTE, m.noteSize, extraAlpha * 0.82f);
+                }
+            }
+            lineShift = 0.0f;
+            rowSpan = 0.0f;
+            UiFont::setShift(0.0f);
+            if (hovered >= 0) {
+                UiCursor::hand();
+                if (!blocked && !onToggle && NewUi::click(x, y, w, h)) {
+                    clicked = hovered;
+                }
+                if (!blocked && !onToggle && NewUi::rightClick && !items[(size_t) hovered].interlude &&
+                    !items[(size_t) hovered].original.empty()) {
+                    NewUi::rightClick = false;
+                    openLyricMenu(hovered, synced, NewUi::mouseX, NewUi::mouseY);
+                }
+            }
+            float k = UiRender::uiScale * UiRender::pixelScale();
+            bool first = true;
+            for (Item& item : items) {
+                if (item.blur <= 0.05f) {
+                    continue;
+                }
+                float top = y + item.y + browseShown;
+                float span = item.interlude ? item.height * item.shown : item.height;
+                if (span < 1.0f || top + span < viewTop || top > viewBottom) {
+                    continue;
+                }
+                float pad = std::min(m.gap * 0.45f, m.size * 0.4f);
+                float y0 = std::max(viewTop, top - pad);
+                float y1 = std::min(viewBottom, top + span + pad);
+                if (y1 - y0 < 1.0f) {
+                    continue;
+                }
+                float regionX = left + (item.right ? std::max(0.0f, w - PAD_X * 2.0f - item.width) : 0.0f) - pad;
+                blurRegion(regionX, y0, item.width + pad * 2.0f, y1 - y0, item.blur, k, first);
+            }
+            UiRender::unscissor();
+            if (!offline) {
+                drawRail(rail, blocked);
+            }
+            if (clicked >= 0) {
+                UiSound::request(UiSound::TICK);
+                Player::seek(items[(size_t) clicked].start / 1000.0);
+                if (Player::state() == Player::State::Paused) {
+                    Player::resume();
+                }
+                browsing = false;
+                browse = 0.0f;
+            }
+        }
+    }
+
+    void drawOffline(float x, float y, float w, float h, bool motionMode, bool fresh) {
+        swapScene();
+        LyricsMotion::swapScene();
+        if (fresh) {
+            items.clear();
+            builtRevision = ~0u;
+            builtWidth = -1.0f;
+            placed = false;
+            scrollIndex = -1;
+            browsing = false;
+            browse = 0.0f;
+            browseShown = 0.0f;
+            reveal = 0.0f;
+            clock = 0.0f;
+            LyricsMotion::reset();
+        }
+        float dt = std::clamp(LyricsFeed::delta(), 0.0f, 0.05f);
+        clock += dt;
+        if (motionMode) {
+            LyricsMotion::draw(x, y, w, h, 1.0f);
+        } else if (w >= 60.0f && h >= 60.0f) {
+            scroll(x, y, w, h, 1.0f, true, dt, metricsFor(w));
+        }
+        LyricsMotion::swapScene();
+        swapScene();
+    }
+
     void draw(float x, float y, float w, float h, float alpha, bool blocked) {
-        float dt = std::clamp(UiRender::deltaTime(), 0.0f, 0.05f);
+        float dt = std::clamp(LyricsFeed::delta(), 0.0f, 0.05f);
         clock += dt;
         if (w < 60.0f || h < 60.0f) {
             return;
@@ -1051,192 +1346,6 @@ namespace LyricsView {
             LyricsMotion::draw(x, y, w, h, alpha);
             return;
         }
-        unsigned revision = Lyrics::revision();
-        bool translation = translationOn();
-        if (revision != builtRevision || std::fabs(w - builtWidth) > 0.5f || translation != builtTranslation) {
-            build(w, m, revision, translation);
-        }
-        if (items.empty()) {
-            closeLyricMenu();
-            return;
-        }
-        bool synced = Lyrics::synced();
-        double ms = Player::position() * 1000.0;
-        int highlight = synced ? indexAt(ms) : -1;
-        int target = synced ? indexAt(ms + LEAD_MS) : -1;
-        reveal = approach(reveal, 1.0f, 5.0f, dt);
-
-        std::vector<float> offsets(items.size(), 0.0f);
-        float cursor = 0.0f;
-        bool creditsStarted = false;
-        for (size_t i = 0; i < items.size(); i++) {
-            Item& item = items[i];
-            if (item.interlude) {
-                bool live = synced && interludeLive(item, ms) && (int) i == highlight;
-                item.shown = approach(item.shown, live ? 1.0f : 0.0f, 9.0f, dt);
-            }
-            if (item.credit && !creditsStarted) {
-                creditsStarted = true;
-                cursor += m.gap * 0.8f;
-            }
-            offsets[i] = cursor;
-            float share = item.interlude ? item.shown : 1.0f;
-            float stepGap = item.credit ? m.creditGap : m.gap;
-            cursor += (item.height + stepGap) * share;
-        }
-        float contentHeight = cursor;
-
-        scrollIndex = target;
-
-        float anchor = synced ? h * ANCHOR : m.padY * 2.0f;
-        float origin = synced && scrollIndex >= 0 ? offsets[(size_t) scrollIndex] : 0.0f;
-
-        Rail rail = railFor(x, y, w, h);
-        bool onToggle = overRail(rail);
-        bool inside = NewUi::hit(x, y, w, h);
-        float wheel = !blocked && inside && !onToggle ? NewUi::wheel() : 0.0f;
-        if (wheel != 0.0f) {
-            browsing = true;
-            idle = 0.0f;
-            browse += wheel * m.rowH * WHEEL_ROWS;
-        }
-        bool menuOpen = NewUi::menuOwner == LYRIC_MENU;
-        if (!menuOpen) {
-            menuLine = -1;
-        }
-        if (browsing) {
-            if (!menuOpen) {
-                idle += dt;
-            }
-            float low = h * 0.5f - (anchor + contentHeight - origin);
-            float high = h * 0.5f - anchor + origin;
-            browse = std::clamp(browse, std::min(low, 0.0f), std::max(high, 0.0f));
-            if (idle > IDLE_RETURN && synced) {
-                browsing = false;
-                browse = 0.0f;
-            }
-        }
-        browseShown = approach(browseShown, browsing ? browse : 0.0f, 16.0f, dt);
-
-        for (size_t i = 0; i < items.size(); i++) {
-            float goal = anchor + offsets[i] - origin;
-            items[i].goal = goal;
-            if (!placed) {
-                items[i].y = goal;
-                items[i].velocity = 0.0f;
-            } else {
-                integrate(items[i], goal, dt);
-            }
-        }
-        placed = true;
-
-        float left = x + PAD_X;
-        float viewTop = y;
-        float viewBottom = y + h;
-        float fadeIn = reveal * alpha;
-        int hovered = -1;
-        int clicked = -1;
-        UiRender::scissor(x - PAD_X, y, w + PAD_X * 2.0f, h);
-        for (size_t i = 0; i < items.size(); i++) {
-            Item& item = items[i];
-            int distance = highlight < 0 ? (int) i + 1 : std::abs((int) i - highlight);
-            float top = y + item.y + browseShown;
-            float span = item.interlude ? item.height * item.shown : item.height;
-            float bottom = top + span;
-            bool visible = bottom >= viewTop - m.rowH && top <= viewBottom + m.rowH;
-            float fade = edgeFade(top, bottom, viewTop, viewBottom) * fadeIn;
-            bool over = visible && !blocked && !onToggle && !item.credit && span > 1.0f &&
-                    NewUi::hit(x, std::max(viewTop, top - m.padY), w, span + m.padY * 2.0f);
-            bool picked = menuOpen && (int) i == menuLine;
-            item.hover = approach(item.hover, (over || picked) ? 1.0f : 0.0f, 14.0f, dt);
-            bool sung = synced && !item.interlude && !item.credit && ms >= (double) item.start &&
-                    ms < (double) item.start + (double) item.duration;
-            bool focused = ((int) i == highlight || sung) && !item.credit;
-            item.focus = approach(item.focus, focused ? 1.0f : 0.0f, 8.5f, dt);
-            float blurGoal = browsing || !synced || item.credit || over || picked || focused ? 0.0f : blurFor(distance);
-            item.blur = approach(item.blur, blurGoal, 7.0f, dt);
-            item.dim = approach(item.dim, browsing || !synced || over || picked ? BROWSE : INACTIVE, 6.0f, dt);
-            if (!visible || fade <= 0.002f) {
-                continue;
-            }
-            lineShift = (item.y - item.goal) + (browseShown - (browsing ? browse : 0.0f));
-            rowSpan = item.right ? w - PAD_X * 2.0f : 0.0f;
-            UiFont::setShift(lineShift);
-            if (over) {
-                hovered = (int) i;
-            }
-            if (item.hover > 0.01f) {
-                UiRender::roundRect(x - PAD_X * 0.25f, top - m.padY, w, span + m.padY * 2.0f, 14.0f,
-                                    white(0.08f * item.hover * fade));
-            }
-            if (item.interlude) {
-                if (item.shown > 0.01f) {
-                    drawDots(item, left, top, ms, fade, m);
-                }
-                continue;
-            }
-            if (item.credit) {
-                drawRows(item.rows, left, top, m.creditRowH, UiFont::MEDIUM, m.creditSize, 0.42f * fade);
-                continue;
-            }
-            bool live = (int) i == highlight || sung;
-            if (item.dynamic && item.focus > 0.01f) {
-                drawDynamic(item, left, top, ms, live, fade, m);
-            } else {
-                drawRows(item.rows, left, top, m.rowH, UiFont::STRONG, m.size,
-                         (item.dim + (1.0f - item.dim) * item.focus) * fade);
-            }
-            float extraAlpha = (item.dim * 0.92f + (0.74f - item.dim * 0.92f) * item.focus) * fade;
-            drawRows(item.extra, left, top, m.extraRowH, UiFont::MEDIUM, m.extraSize, extraAlpha);
-            if (!item.back.empty()) {
-                drawBack(item, left, top, ms, synced, fade, m);
-                drawRows(item.note, left, top, m.noteRowH, UiFont::MEDIUM, m.noteSize, extraAlpha * 0.82f);
-            }
-        }
-        lineShift = 0.0f;
-        rowSpan = 0.0f;
-        UiFont::setShift(0.0f);
-        if (hovered >= 0) {
-            UiCursor::hand();
-            if (!blocked && !onToggle && NewUi::click(x, y, w, h)) {
-                clicked = hovered;
-            }
-            if (!blocked && !onToggle && NewUi::rightClick && !items[(size_t) hovered].interlude &&
-                !items[(size_t) hovered].original.empty()) {
-                NewUi::rightClick = false;
-                openLyricMenu(hovered, synced, NewUi::mouseX, NewUi::mouseY);
-            }
-        }
-        float k = UiRender::uiScale * UiRender::pixelScale();
-        bool first = true;
-        for (Item& item : items) {
-            if (item.blur <= 0.05f) {
-                continue;
-            }
-            float top = y + item.y + browseShown;
-            float span = item.interlude ? item.height * item.shown : item.height;
-            if (span < 1.0f || top + span < viewTop || top > viewBottom) {
-                continue;
-            }
-            float pad = std::min(m.gap * 0.45f, m.size * 0.4f);
-            float y0 = std::max(viewTop, top - pad);
-            float y1 = std::min(viewBottom, top + span + pad);
-            if (y1 - y0 < 1.0f) {
-                continue;
-            }
-            float regionX = left + (item.right ? std::max(0.0f, w - PAD_X * 2.0f - item.width) : 0.0f) - pad;
-            blurRegion(regionX, y0, item.width + pad * 2.0f, y1 - y0, item.blur, k, first);
-        }
-        UiRender::unscissor();
-        drawRail(rail, blocked);
-        if (clicked >= 0) {
-            UiSound::request(UiSound::TICK);
-            Player::seek(items[(size_t) clicked].start / 1000.0);
-            if (Player::state() == Player::State::Paused) {
-                Player::resume();
-            }
-            browsing = false;
-            browse = 0.0f;
-        }
+        scroll(x, y, w, h, alpha, blocked, dt, m);
     }
 }

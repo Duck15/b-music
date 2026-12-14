@@ -60,6 +60,31 @@ namespace Platform {
 #endif
     }
 
+    std::filesystem::path videosFolder() {
+#ifdef _WIN32
+        PWSTR raw = nullptr;
+        std::filesystem::path out;
+        if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Videos, 0, nullptr, &raw)) && raw != nullptr) {
+            out = std::filesystem::path(raw);
+        }
+        if (raw != nullptr) {
+            CoTaskMemFree(raw);
+        }
+        if (out.empty()) {
+            const wchar_t* profile = _wgetenv(L"USERPROFILE");
+            out = profile != nullptr ? std::filesystem::path(profile) / L"Videos" : std::filesystem::current_path();
+        }
+        return out;
+#else
+        const char* home = std::getenv("HOME");
+#ifdef __APPLE__
+        return home != nullptr ? std::filesystem::path(home) / "Movies" : std::filesystem::current_path();
+#else
+        return home != nullptr ? std::filesystem::path(home) / "Videos" : std::filesystem::current_path();
+#endif
+#endif
+    }
+
     std::filesystem::path downloadsFolder() {
 #ifdef _WIN32
         PWSTR raw = nullptr;

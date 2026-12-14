@@ -159,7 +159,7 @@ namespace LyricsPage {
                                    (iy0 - y0) / size, (ix1 - x0) / size, (iy1 - y0) / size, tint, corners);
         }
 
-        void artwork(const std::string& url, float w, float h, float radius, float alpha) {
+        void artwork(const std::string& url, float w, float h, float radius, float alpha, float clock) {
             Covers::Ambient art = Covers::ambient(url);
             if (art.base == 0 || alpha <= 0.003f) {
                 return;
@@ -194,9 +194,9 @@ namespace LyricsPage {
             }
             UiRender::roundRect(0.0f, 0.0f, w, h, radius, 0xFF141418u, TOP_CORNERS);
             if (artMix < 1.0f) {
-                artwork(previousArt, w, h, radius, 1.0f);
+                artwork(previousArt, w, h, radius, 1.0f, clock);
             }
-            artwork(currentArt, w, h, radius, smoothstep(artMix));
+            artwork(currentArt, w, h, radius, smoothstep(artMix), clock);
             UiRender::roundRect(0.0f, 0.0f, w, h, radius, 0x40000000u, TOP_CORNERS);
             UiRender::roundRectGradientV(0.0f, 0.0f, w, h, radius, 0x08000000u, 0x4C000000u);
         }
@@ -409,6 +409,13 @@ namespace LyricsPage {
             return size + COVER_GAP + TITLE_H + ARTIST_H + SEEK_GAP + TRACK + TIME_H + CONTROLS_GAP + CONTROLS_H;
         }
 
+    }
+
+    void backdrop(const std::string& url, float w, float h, float time) {
+        UiRender::rect(0.0f, 0.0f, w, h, 0xFF141418u);
+        artwork(url, w, h, 0.0f, 1.0f, time);
+        UiRender::rect(0.0f, 0.0f, w, h, 0x40000000u);
+        UiRender::roundRectGradientV(0.0f, 0.0f, w, h, 0.0f, 0x08000000u, 0x4C000000u);
     }
 
     void open() {

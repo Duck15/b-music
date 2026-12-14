@@ -21,7 +21,7 @@ public:
         std::vector<std::uint8_t> rgba;
     };
 
-    MediaSession(std::string url, std::int64_t size, int sampleRate, bool video, double start);
+    MediaSession(std::string url, std::int64_t size, int sampleRate, bool video, double start, bool analyse = true);
     ~MediaSession();
     MediaSession(const MediaSession&) = delete;
     MediaSession& operator=(const MediaSession&) = delete;
@@ -64,6 +64,7 @@ private:
     std::int64_t expected = 0;
     int rate = 48000;
     bool wantVideo = false;
+    bool analysed = true;
     double startAt = 0.0;
 
     std::unique_ptr<ByteSource> stream;

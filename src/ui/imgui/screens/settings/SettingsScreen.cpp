@@ -16,8 +16,10 @@
 #include "ui/imgui/panel/UiTheme.h"
 #include "ui/imgui/panel/UiWidgets.h"
 #include "ui/imgui/screens/lyrics/DesktopLyrics.h"
+#include "ui/imgui/screens/lyrics/LyricFonts.h"
 #include "ui/imgui/screens/lyrics/LyricsView.h"
 #include "ui/imgui/screens/player/PlayerBar.h"
+#include "ui/imgui/screens/settings/FontPicker.h"
 #include "ui/imgui/screens/shell/Appearance.h"
 #include "ui/imgui/screens/shell/FileDialog.h"
 #include "ui/imgui/screens/shell/MainWindow.h"
@@ -106,6 +108,20 @@ namespace SettingsScreen {
                                 FIELD_H);
         }
 
+        void fontRow(const std::string& id, int slot, float rowY, bool blocked) {
+            const std::string choose = "选择";
+            float w = Page::buttonWidth(choose);
+            float x = Page::controlRight() - w;
+            std::string text =
+                    UiFont::fitEnd(LyricFonts::label(slot), UiFont::MEDIUM, UiWidgets::TEXT_CONTROL, WIDE_FIELD);
+            float textW = UiFont::width(text, UiFont::MEDIUM, UiWidgets::TEXT_CONTROL);
+            UiRender::textLine(text, x - 10.0f - textW, rowY, Page::ROW_H, UiTheme::textMuted(), UiFont::MEDIUM,
+                               UiWidgets::TEXT_CONTROL);
+            if (Page::button(id, choose, x, rowY + Page::FIELD_Y, w, false, blocked, 0, FIELD_H)) {
+                FontPicker::open(slot);
+            }
+        }
+
         bool configFlag(const char* key, bool fallback) {
             return Config::data().value(key, fallback);
         }
@@ -190,6 +206,14 @@ namespace SettingsScreen {
                            "settings#lyricMode", [] { return LyricsView::motion(); },
                            [](bool on) { LyricsView::setMotion(on); }, {{false, "滚动"}, {true, "动态"}}),
                    y, blocked);
+            y += Page::ROW_H;
+
+            Page::label("滚动歌词字体", y);
+            fontRow("settings#scrollFont", UiFont::LYRIC_SCROLL, y, blocked);
+            y += Page::ROW_H;
+
+            Page::label("动态歌词字体", y);
+            fontRow("settings#motionFont", UiFont::LYRIC_MOTION, y, blocked);
             y += Page::ROW_H;
 
             Page::label("显示歌词翻译", y);
@@ -451,7 +475,7 @@ namespace SettingsScreen {
         void drawSection(int section, bool covered) {
             switch (section) {
                 case SECTION_LYRICS:
-                    cardPage("settings#lyrics", DesktopLyrics::supported() ? 9 : 4, covered, lyricsRows);
+                    cardPage("settings#lyrics", DesktopLyrics::supported() ? 11 : 6, covered, lyricsRows);
                     break;
                 case SECTION_DOWNLOADS: cardPage("settings#downloads", 6, covered, downloadRows); break;
                 case SECTION_NETWORK: cardPage("settings#network", 1, covered, networkRows); break;

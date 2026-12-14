@@ -447,6 +447,13 @@ namespace UiFont {
         std::vector<std::string> fontProblems;
         std::unordered_map<ImFont*, float> fontScales;
         std::unordered_map<std::string, std::string> fitted;
+        Loaded lyricSlots[LYRIC_SLOTS];
+        LyricFont lyricActive[LYRIC_SLOTS];
+        LyricFont lyricWanted[LYRIC_SLOTS];
+        bool lyricPending = false;
+        unsigned lyricRevision = 0;
+        bool flat = false;
+        std::unordered_map<ImFont*, ImFont*> flatTwins;
     }
 
     static int resolveSubpixel() {
@@ -519,7 +526,10 @@ namespace UiFont {
 
     static const unsigned char* mapFile(const std::string& path, unsigned int& size) {
 #if defined(_WIN32)
-        HANDLE file = CreateFileA(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+        int chars = MultiByteToWideChar(CP_UTF8, 0, path.c_str(), (int) path.size(), nullptr, 0);
+        std::wstring wide((size_t) std::max(0, chars), L'\0');
+        MultiByteToWideChar(CP_UTF8, 0, path.c_str(), (int) path.size(), wide.data(), chars);
+        HANDLE file = CreateFileW(wide.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
                                   FILE_ATTRIBUTE_NORMAL, nullptr);
         if (file == INVALID_HANDLE_VALUE) {
             return nullptr;
@@ -718,6 +728,63 @@ namespace UiFont {
         std::copy(std::begin(baseFonts), std::end(baseFonts), std::begin(defaultFonts));
     }
 
+    static bool subpixelFont(ImFont* font);
+    static float scaleOf(ImFont* font);
+
+    static bool lyricFamily(int family) {
+        return family >= SCROLL_LYRIC && family <= PREVIEW;
+    }
+
+    static int lyricRoot(int family) {
+        return family == SCROLL_LYRIC ? STRONG : family == MOTION_LYRIC ? SERIF : MEDIUM;
+    }
+
+    static int resolved(int family) {
+        switch (family) {
+            case SCROLL_LYRIC: return lyricSlots[LYRIC_SCROLL].font != nullptr ? SCROLL_LYRIC : STRONG;
+            case SCROLL_NOTE: return lyricSlots[LYRIC_SCROLL].font != nullptr ? SCROLL_NOTE : MEDIUM;
+            case MOTION_LYRIC: return lyricSlots[LYRIC_MOTION].font != nullptr ? MOTION_LYRIC : SERIF;
+            case MOTION_NOTE: return lyricSlots[LYRIC_MOTION].font != nullptr ? MOTION_NOTE : MEDIUM;
+            case PREVIEW: return lyricSlots[LYRIC_PREVIEW].font != nullptr ? PREVIEW : MEDIUM;
+            default: return family;
+        }
+    }
+
+    static ImFont* flatOf(ImFont* font) {
+        if (font == nullptr || font == baseFonts[ICON] || !subpixelFont(font)) {
+            return font;
+        }
+        auto found = flatTwins.find(font);
+        if (found != flatTwins.end()) {
+            return found->second != nullptr ? found->second : font;
+        }
+        ImFontConfig config = *font->Sources[0];
+        config.DstFont = nullptr;
+        config.MergeMode = false;
+        config.FontLoaderData = nullptr;
+        config.FontDataOwnedByAtlas = false;
+#ifdef IMGUI_ENABLE_FREETYPE
+        config.FontLoaderFlags &= ~(unsigned int) (ImGuiFreeTypeLoaderFlags_SubpixelRGB |
+                                                   ImGuiFreeTypeLoaderFlags_SubpixelBGR);
+#endif
+        config.Flags |= ImFontFlags_NoLoadError;
+        ImFont* twin = ImGui::GetIO().Fonts->AddFont(&config);
+        flatTwins[font] = twin;
+        if (twin != nullptr) {
+            fontScales[twin] = scaleOf(font);
+        }
+        return twin != nullptr ? twin : font;
+    }
+
+    static void dropFlatTwins() {
+        for (auto& [source, twin] : flatTwins) {
+            if (twin != nullptr) {
+                ImGui::GetIO().Fonts->RemoveFont(twin);
+            }
+        }
+        flatTwins.clear();
+    }
+
     static ImFont* baseOf(int family) {
         ImFont* font = family >= 0 && family < FAMILY_COUNT ? baseFonts[family] : nullptr;
         if (font == nullptr) {
@@ -726,7 +793,7 @@ namespace UiFont {
         if (font == nullptr) {
             font = ImGui::GetIO().Fonts->Fonts.Size > 0 ? ImGui::GetIO().Fonts->Fonts[0] : nullptr;
         }
-        return font;
+        return flat ? flatOf(font) : font;
     }
 
     static int pixelScale() {
@@ -739,11 +806,13 @@ namespace UiFont {
     }
 
     Slot slot(int family, float size) {
+        family = resolved(family);
         ensureBaseFonts();
         return fontSlot(baseOf(family), size * textScale);
     }
 
     Slot drawSlot(int family, float size) {
+        family = resolved(family);
         ensureBaseFonts();
         return fontSlot(baseOf(family), size * textScale * UiRender::stableScale() * UiRender::rasterScale);
     }
@@ -1151,6 +1220,7 @@ namespace UiFont {
     }
 
     Raster raster(const std::string& text, int family, float size) {
+        family = resolved(family);
         Raster out;
         std::u32string chars = visible(Ui::decode(strip(text)));
         if (chars.empty()) {
@@ -1232,6 +1302,7 @@ namespace UiFont {
     }
 
     float width(const std::string& text, int family, float size) {
+        family = resolved(family);
         std::string stripped = raw ? text : strip(text);
         if (stripped.empty()) {
             return 0.0f;
@@ -1263,6 +1334,7 @@ namespace UiFont {
     }
 
     static std::string fitCut(const std::string& text, int family, float size, float available, bool keepEnd) {
+        family = resolved(family);
         std::string key = text;
         key += '\x1f';
         key += std::to_string(family) + ":" + std::to_string((int) (size * 4.0f)) + ":" +
@@ -1315,6 +1387,7 @@ namespace UiFont {
     }
 
     std::vector<std::string> wrap(const std::string& text, int family, float size, float maxWidth) {
+        family = resolved(family);
         std::vector<std::string> lines;
         auto fits = [&](const std::u32string& value) { return width(Ui::encode(value), family, size) <= maxWidth; };
         std::u32string all = Ui::decode(text);
@@ -1397,6 +1470,7 @@ namespace UiFont {
     }
 
     int familyFor(char32_t c, int family) {
+        family = resolved(family);
         if ((c & EMOJI_STYLE) != 0) {
             c &= ~EMOJI_STYLE;
             if (family != ICON) {
@@ -1406,8 +1480,9 @@ namespace UiFont {
                 }
             }
         }
-        if (c < 128 || family == ICON || (family >= FALLBACK && family != SERIF) || c > IM_UNICODE_CODEPOINT_MAX ||
-            (c >= 0xD800 && c <= 0xDFFF)) {
+        bool lyric = lyricFamily(family);
+        if ((c < 128 && !lyric) || family == ICON || (family >= FALLBACK && family != SERIF && !lyric) ||
+            c > IM_UNICODE_CODEPOINT_MAX || (c >= 0xD800 && c <= 0xDFFF)) {
             return family;
         }
         long long key = ((long long) family << 32) | (long long) c;
@@ -1417,7 +1492,15 @@ namespace UiFont {
         }
         ensureBaseFonts();
         int result = family;
-        ImFont* font = baseOf(family);
+        ImFont* font = family >= 0 && family < FAMILY_COUNT ? baseFonts[family] : nullptr;
+        if (lyric && (font == nullptr || !canDisplay(font, c))) {
+            int root = familyFor(c, lyricRoot(family));
+            fallbackCache[key] = root;
+            return root;
+        }
+        if (font == nullptr) {
+            font = baseOf(family);
+        }
         if (font != nullptr && !canDisplay(font, c)) {
             bool plain = c <= 0xFFFF;
             if (family == STRONG) {
@@ -1613,8 +1696,7 @@ namespace UiFont {
         auto found = fontScales.find(font);
         return found != fontScales.end() ? found->second : 1.0f;
     }
-
-    bool applyPending() {
+    static bool applyThemeFonts() {
         if (!hasPending) {
             return false;
         }
@@ -1623,6 +1705,7 @@ namespace UiFont {
         if (pendingSet.same(activeSet)) {
             return false;
         }
+        dropFlatTwins();
         std::vector<Loaded> next;
         ImFont* chosen[ROLE_COUNT] = {};
         fontProblems.clear();
@@ -1688,6 +1771,104 @@ namespace UiFont {
         activeSet = pendingSet;
         fontGeneration++;
         return true;
+    }
+
+    static Loaded loadLyric(const LyricFont& font) {
+        Loaded entry;
+        if (font.file.empty()) {
+            return entry;
+        }
+        entry.key = "lyric:" + font.file + "#" + std::to_string(font.face) + "@" + std::to_string(font.weight);
+        ImFontConfig config;
+        crisp(config, loaderFlags, false);
+        config.Flags |= ImFontFlags_NoLoadError;
+        config.FontDataOwnedByAtlas = false;
+        snprintf(config.Name, sizeof(config.Name), "%s", entry.key.c_str());
+        entry.mapped = mapFile(font.file, entry.mappedSize);
+        if (entry.mapped == nullptr) {
+            return entry;
+        }
+        config.FontNo = (ImU32) namedInstance(entry.mapped, entry.mappedSize, std::max(0, font.face), font.weight);
+        entry.font = ImGui::GetIO().Fonts->AddFontFromMemoryTTF((void*) entry.mapped, (int) entry.mappedSize, 16.0f,
+                                                                &config);
+        if (entry.font == nullptr) {
+            unmap(entry.mapped, entry.mappedSize);
+            entry.mapped = nullptr;
+        }
+        return entry;
+    }
+
+    static void scaleLyricFonts() {
+        const int families[LYRIC_SLOTS] = {SCROLL_LYRIC, MOTION_LYRIC, PREVIEW};
+        for (int slot = 0; slot < LYRIC_SLOTS; slot++) {
+            ImFont* font = lyricSlots[slot].font;
+            if (font == nullptr) {
+                continue;
+            }
+            float reference = capHeight(baseFonts[lyricRoot(families[slot])]);
+            float own = capHeight(font);
+            fontScales[font] = reference > 0.0f && own > 0.0f ? std::clamp(reference / own, 0.8f, 1.25f) : 1.0f;
+        }
+    }
+
+    static bool applyLyricFonts(bool themed) {
+        ensureBaseFonts();
+        bool changed = false;
+        if (lyricPending) {
+            lyricPending = false;
+            const int families[LYRIC_SLOTS] = {SCROLL_LYRIC, MOTION_LYRIC, PREVIEW};
+            for (int slot = 0; slot < LYRIC_SLOTS; slot++) {
+                if (lyricWanted[slot] == lyricActive[slot]) {
+                    continue;
+                }
+                lyricActive[slot] = lyricWanted[slot];
+                fontScales.erase(lyricSlots[slot].font);
+                release(lyricSlots[slot]);
+                lyricSlots[slot] = loadLyric(lyricActive[slot]);
+                baseFonts[families[slot]] = lyricSlots[slot].font;
+                changed = true;
+            }
+            baseFonts[SCROLL_NOTE] = lyricSlots[LYRIC_SCROLL].font;
+            baseFonts[MOTION_NOTE] = lyricSlots[LYRIC_MOTION].font;
+        }
+        if (changed) {
+            fallbackCache.clear();
+            emRatios.clear();
+            inks.clear();
+            bakedSizes.clear();
+            fitted.clear();
+            lyricRevision++;
+        }
+        if (changed || themed) {
+            scaleLyricFonts();
+        }
+        return changed;
+    }
+
+    bool applyPending() {
+        bool themed = applyThemeFonts();
+        bool lyric = applyLyricFonts(themed);
+        return themed || lyric;
+    }
+
+    void requestLyricFont(int slot, const LyricFont& font) {
+        if (slot < 0 || slot >= LYRIC_SLOTS || lyricWanted[slot] == font) {
+            return;
+        }
+        lyricWanted[slot] = font;
+        lyricPending = true;
+    }
+
+    bool lyricFontLoaded(int slot) {
+        return slot >= 0 && slot < LYRIC_SLOTS && lyricSlots[slot].font != nullptr;
+    }
+
+    unsigned lyricGeneration() {
+        return lyricRevision;
+    }
+
+    void setFlat(bool on) {
+        flat = on;
     }
 
 #if defined(_WIN32)
@@ -1764,10 +1945,12 @@ namespace UiFont {
     }
 
     bool supported(char32_t c, int family) {
+        family = resolved(family);
         return familyFor(c, family) == family;
     }
 
     bool needsFallback(const std::u32string& text, int family) {
+        family = resolved(family);
         for (char32_t c : text) {
             if (!supported(c, family)) {
                 return true;
@@ -1778,6 +1961,7 @@ namespace UiFont {
 
     float drawRuns(const std::u32string& text, float cursor, float top, uint32_t color, int family, float size,
                    float extra) {
+        family = resolved(family);
         Slot base = drawSlot(family, size);
         if (!needsFallback(text, family)) {
             drawSlotStringScaled(text, cursor, top, color, base, extra);
@@ -1819,10 +2003,12 @@ namespace UiFont {
     }
 
     float ascent(int family, float size) {
+        family = resolved(family);
         return slotAscent(slot(family, size));
     }
 
     float height(int family, float size) {
+        family = resolved(family);
         return slotHeight(slot(family, size));
     }
 
@@ -1910,6 +2096,7 @@ namespace UiFont {
     }
 
     float centreY(const std::string& text, int family, float size, float y) {
+        family = resolved(family);
         float drawSize = size * UiRender::stableScale() * UiRender::rasterScale;
         float extra = UiRender::settledScale() / UiRender::rasterScale;
         std::u32string chars = Ui::decode(strip(text));
@@ -1924,6 +2111,7 @@ namespace UiFont {
     }
 
     void draw(const std::string& text, float x, float y, uint32_t rgba, int family, float size) {
+        family = resolved(family);
         if (text.empty()) {
             return;
         }
@@ -1982,6 +2170,7 @@ namespace UiFont {
     }
 
     float baselineOffset(const std::string& text, int family, float size) {
+        family = resolved(family);
         std::u32string chars = visible(Ui::decode(strip(text)));
         int leadFamily = chars.empty() ? family : familyFor(chars[0], family);
         Slot lead = drawSlot(leadFamily, size);
@@ -1995,15 +2184,18 @@ namespace UiFont {
     }
 
     float lineBaseline(float y, float h, int family, float size) {
+        family = resolved(family);
         return y + (h - size) * 0.5f + baselineOffset("H", family, size);
     }
 
     void drawOnBaseline(const std::string& text, float x, float base, uint32_t rgba, int family, float size) {
+        family = resolved(family);
         draw(text, x, base - baselineOffset(text, family, size), rgba, family, size);
     }
 
     void drawOnBaselineMasked(const std::string& text, float x, float base, uint32_t rgba, int family, float size,
                               const Mask& mask) {
+        family = resolved(family);
         activeMask.on = true;
         activeMask.edge = UiRender::transformX(mask.edge);
         activeMask.feather = std::max(0.01f, UiRender::transformW(mask.feather));

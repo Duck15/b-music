@@ -1,5 +1,7 @@
 #include "ui/imgui/screens/shell/ImGuiApp.h"
 #include "ui/imgui/screens/lyrics/DesktopLyrics.h"
+#include "ui/imgui/screens/lyrics/LyricFonts.h"
+#include "ui/imgui/screens/lyrics/LyricsExport.h"
 #include "ui/imgui/screens/shell/Appearance.h"
 #include "ui/imgui/screens/shell/BorderlessWindow.h"
 #include "ui/imgui/screens/shell/Covers.h"
@@ -396,6 +398,7 @@ namespace ImGuiApp {
 
         auto frame = [&]() {
             ThemeRuntime::commit();
+            LyricFonts::sync();
             ThemeFonts::sync();
             ThemeSounds::sync();
             window.setCornerRadius((int) std::lround(ThemeStyle::current().windowRadius));
@@ -428,6 +431,7 @@ namespace ImGuiApp {
             ThemeShaders::frame();
             ThemeEffects::frame();
             DesktopLyrics::frame(dpiScale);
+            LyricsExport::frame(false);
             UiRender::uiScale = scale / (float) UiRender::guiScale();
             UiRender::begin(ImGui::GetForegroundDrawList());
             NewUi::render(MainWindow::draw);
@@ -506,6 +510,7 @@ namespace ImGuiApp {
             ImGui::NewFrame();
             Services::poll();
             DesktopLyrics::frame(dpiScale);
+            LyricsExport::frame(true);
             ImGui::EndFrame();
         };
         auto nextMain = std::chrono::steady_clock::now();
@@ -529,10 +534,12 @@ namespace ImGuiApp {
                     released = true;
                     releaseMemory();
                 }
-                if (DesktopLyrics::enabled() && (DesktopLyrics::busy() || sinceMs(lastOverlay) >= IDLE_FRAME_MS)) {
+                bool exporting = LyricsExport::running();
+                if (exporting ||
+                    (DesktopLyrics::enabled() && (DesktopLyrics::busy() || sinceMs(lastOverlay) >= IDLE_FRAME_MS))) {
                     lastOverlay = started;
                     lightFrame();
-                    if (DesktopLyrics::busy()) {
+                    if (exporting || DesktopLyrics::busy()) {
                         holdUntil(started, frameMs);
                         continue;
                     }
@@ -543,7 +550,7 @@ namespace ImGuiApp {
                 continue;
             }
             bool waiting = GImGui != nullptr && GImGui->InputEventsQueue.Size > 0;
-            if (!waiting && started < nextMain && DesktopLyrics::busy()) {
+            if (!waiting && started < nextMain && (DesktopLyrics::busy() || LyricsExport::running())) {
                 lightFrame();
                 holdUntil(started, frameMs);
                 continue;
@@ -581,7 +588,7 @@ namespace ImGuiApp {
             nextMain = started +
                     std::chrono::duration_cast<std::chrono::steady_clock::duration>(
                                std::chrono::duration<double, std::milli>(mainGap));
-            if (full || DesktopLyrics::busy()) {
+            if (full || DesktopLyrics::busy() || LyricsExport::running()) {
                 holdUntil(started, frameMs);
             } else if (themeMs > 0.0) {
                 sleepUntil(started, std::max(frameMs, themeMs));
@@ -598,6 +605,7 @@ namespace ImGuiApp {
         window.onMessage = nullptr;
         Config::save();
 
+        LyricsExport::shutdown();
         DesktopLyrics::shutdown();
         UiImages::shutdown();
         Covers::shutdown();

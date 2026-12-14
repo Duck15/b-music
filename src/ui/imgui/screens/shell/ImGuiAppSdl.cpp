@@ -1,4 +1,5 @@
 #include "ui/imgui/screens/shell/ImGuiApp.h"
+#include "ui/imgui/screens/lyrics/LyricFonts.h"
 #include "ui/imgui/screens/shell/Appearance.h"
 #include "ui/imgui/screens/shell/Covers.h"
 #include "ui/imgui/screens/shell/Logo.h"
@@ -199,6 +200,7 @@ namespace ImGuiApp {
 
         auto frame = [&]() {
             ThemeRuntime::commit();
+            LyricFonts::sync();
             ThemeFonts::sync();
             ThemeSounds::sync();
             float next = window.displayScale() * Appearance::zoom() / 100.0f;
