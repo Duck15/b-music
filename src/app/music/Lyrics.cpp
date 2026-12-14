@@ -491,6 +491,7 @@ namespace Lyrics {
                 line.roman = untag(trim(from.roman_lyric));
                 line.duet = from.duet;
                 line.background = trim(from.background_lyric);
+                line.backgroundTranslation = trim(from.background_translated_lyric);
                 for (const b_music_base_ncm::DynamicLyricWord& word : from.background_dynamic_lyric) {
                     if (word.word.empty()) {
                         continue;

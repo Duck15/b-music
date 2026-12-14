@@ -54,6 +54,20 @@ namespace LyricsText {
         return text.substr(0, end);
     }
 
+    inline void unwrap(std::string& head, std::string& rear) {
+        std::string tail = trimmedRight(rear);
+        size_t open = head.rfind("(", 0) == 0 ? 1 : head.rfind("\xEF\xBC\x88", 0) == 0 ? 3 : 0;
+        size_t close = tail.empty()                                                         ? 0
+                : tail.back() == ')'                                                        ? 1
+                : tail.size() >= 3 && tail.compare(tail.size() - 3, 3, "\xEF\xBC\x89") == 0 ? 3
+                                                                                            : 0;
+        if (open == 0 || close == 0) {
+            return;
+        }
+        rear = tail.substr(0, tail.size() - close);
+        head.erase(0, open);
+    }
+
     inline bool startsWide(const std::string& text) {
         if (text.empty()) {
             return false;

@@ -291,6 +291,7 @@ struct LyricLine {
   bool duet = false;
   std::string background_lyric;
   std::vector<DynamicLyricWord> background_dynamic_lyric;
+  std::string background_translated_lyric;
 };
 
 struct DailySigninResult {

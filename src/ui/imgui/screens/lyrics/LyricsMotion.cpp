@@ -632,19 +632,7 @@ namespace LyricsMotion {
         }
 
         void unwrap(std::vector<Lyrics::Word>& words) {
-            std::string& head = words.front().text;
-            std::string& rear = words.back().text;
-            std::string tail = LyricsText::trimmedRight(rear);
-            size_t open = head.rfind("(", 0) == 0 ? 1 : head.rfind("\xEF\xBC\x88", 0) == 0 ? 3 : 0;
-            size_t close = tail.empty()                                                         ? 0
-                    : tail.back() == ')'                                                        ? 1
-                    : tail.size() >= 3 && tail.compare(tail.size() - 3, 3, "\xEF\xBC\x89") == 0 ? 3
-                                                                                                : 0;
-            if (open == 0 || close == 0) {
-                return;
-            }
-            rear = tail.substr(0, tail.size() - close);
-            head.erase(0, open);
+            LyricsText::unwrap(words.front().text, words.back().text);
         }
 
         void addEchoes(Shot& shot, const Lyrics::Line& line, float room) {

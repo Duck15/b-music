@@ -377,6 +377,7 @@ namespace TtmlLyrics {
         for (const Node* p : paragraphs) {
             Words main;
             Words background;
+            std::string backgroundTranslation;
             std::string translation;
             std::string roman;
             for (const Node& child : p->children) {
@@ -396,8 +397,16 @@ namespace TtmlLyrics {
                     for (const Node& inner : child.children) {
                         if (!inner.element()) {
                             background.spill(inner.text);
-                        } else if (localName(inner.name) == "span" && inner.attr("role").empty()) {
+                            continue;
+                        }
+                        if (localName(inner.name) != "span") {
+                            continue;
+                        }
+                        std::string innerRole = inner.attr("role");
+                        if (innerRole.empty()) {
                             background.add(inner);
+                        } else if (innerRole == "x-translation") {
+                            backgroundTranslation += textOf(inner);
                         }
                     }
                 } else {
@@ -431,8 +440,12 @@ namespace TtmlLyrics {
                 for (auto& word : background.list) {
                     line.dynamic_lyric.push_back(std::move(word));
                 }
+                if (trim(translation).empty()) {
+                    translation = backgroundTranslation;
+                }
             } else {
                 line.background_dynamic_lyric = background.list;
+                line.background_translated_lyric = trim(backgroundTranslation);
             }
             std::string key = p->attr("key");
             line.translated_lyric = trim(translation);
