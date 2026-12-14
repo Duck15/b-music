@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=B Music
+Comment=Music player
+Exec=b-music
+Icon=b-music
+Categories=AudioVideo;Audio;Player;
+Terminal=false

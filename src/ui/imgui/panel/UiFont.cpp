@@ -205,6 +205,14 @@ namespace UiFont {
             std::string spec = systemFont("PingFang SC Semibold");
             return spec.empty() ? systemFont("PingFang SC") : spec;
         }
+
+        std::string serifFont() {
+            return systemFont("Times New Roman");
+        }
+
+        std::string serifCjkFont() {
+            return systemFont("Songti SC");
+        }
 #else
         // BLB_SYSTEM_LIBS links fontconfig. Other builds open it at run time, so they start without it.
         struct FontConfig {
@@ -348,6 +356,14 @@ namespace UiFont {
 
         std::string strongFont() {
             return fontConfig().find("sans-serif:bold");
+        }
+
+        std::string serifFont() {
+            return fontConfig().find("serif");
+        }
+
+        std::string serifCjkFont() {
+            return fontConfig().find("serif:lang=zh-cn");
         }
 #endif
 
@@ -688,9 +704,9 @@ namespace UiFont {
             }
         }
 #else
-        std::string serifSpec = fontConfig().find("serif");
+        std::string serifSpec = serifFont();
         serif = serifSpec.empty() ? nullptr : fromSystem(serifSpec, loaderFlags, false);
-        std::string serifCjk = fontConfig().find("serif:lang=zh-cn");
+        std::string serifCjk = serifCjkFont();
         if (!serifCjk.empty() && serifCjk != serifSpec && covers(serifCjk, 0x4E2D)) {
             ImFont* font = fromSystem(serifCjk, fallbackLoaderFlags, false);
             if (font != nullptr) {
