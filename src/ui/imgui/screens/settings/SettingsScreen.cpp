@@ -153,7 +153,10 @@ namespace SettingsScreen {
                 if (value == Player::QUALITY_COUNT) {
                     return false;
                 }
-                Player::Quality quality = value == -1 ? Player::quality() : (Player::Quality) value;
+                if (value == -1) {
+                    return true;
+                }
+                Player::Quality quality = (Player::Quality) value;
                 return download ? Player::canDownloadQuality(quality) : Player::canPlayQuality(quality);
             }
 
