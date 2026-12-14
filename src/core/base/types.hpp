@@ -326,7 +326,7 @@ struct PersonalizedPlaylistResult {
 struct VipPackageInfo {
   int vip_code = 0;
   int vip_level = 0;
-  std::int64_t expire_time = 0;
+  std::optional<std::int64_t> expire_time;
   bool is_sign = false;
 };
 

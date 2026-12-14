@@ -17,14 +17,20 @@ using namespace detail;
 VipPackageInfo parse_vip_package(const nlohmann::json &parent,
                                  const char *key) {
   VipPackageInfo pkg{};
-  if (!parent.is_object() || !parent.contains(key) ||
-      !parent[key].is_object()) {
+  if (!parent.contains(key)) {
     return pkg;
   }
   const auto &v = parent[key];
+  if (v.is_null()) {
+    pkg.expire_time = 0;
+    return pkg;
+  }
   pkg.vip_code = j_int(v, "vipCode", 0);
   pkg.vip_level = j_int(v, "vipLevel", 0);
-  pkg.expire_time = j_i64(v, "expireTime", 0);
+  const auto expiry = j_i64(v, "expireTime", -1);
+  if (expiry >= 0) {
+    pkg.expire_time = expiry;
+  }
   pkg.is_sign = j_bool(v, "isSign", false);
   return pkg;
 }
@@ -515,17 +521,7 @@ CloudMusicClient::get_playlist_detail(std::int64_t id, int recent_collectors) {
   }
 
   if (pl.contains("tracks") && pl["tracks"].is_array()) {
-    const auto &tracks = pl["tracks"];
-    const nlohmann::json *privs =
-        (doc.contains("privileges") && doc["privileges"].is_array())
-            ? &doc["privileges"]
-            : nullptr;
-    out.tracks.reserve(tracks.size());
-    for (std::size_t i = 0; i < tracks.size(); ++i) {
-      const nlohmann::json *p =
-          (privs != nullptr && i < privs->size()) ? &(*privs)[i] : nullptr;
-      out.tracks.push_back(parse_music_detail(tracks[i], p));
-    }
+    out.tracks = parse_music_details(pl["tracks"], doc);
   }
   return out;
 }
@@ -577,20 +573,7 @@ CloudMusicClient::get_songs_detail(std::span<const std::int64_t> ids) {
                       code);
   }
 
-  const auto &songs = doc["songs"];
-  const nlohmann::json *privs =
-      (doc.contains("privileges") && doc["privileges"].is_array())
-          ? &doc["privileges"]
-          : nullptr;
-
-  std::vector<MusicDetail> out;
-  out.reserve(songs.size());
-  for (std::size_t i = 0; i < songs.size(); ++i) {
-    const nlohmann::json *p =
-        (privs != nullptr && i < privs->size()) ? &(*privs)[i] : nullptr;
-    out.push_back(parse_music_detail(songs[i], p));
-  }
-  return out;
+  return parse_music_details(doc["songs"], doc);
 }
 
 Result<MusicDetail> CloudMusicClient::get_song_detail(std::int64_t id) {

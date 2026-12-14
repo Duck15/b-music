@@ -56,7 +56,7 @@ namespace MusicSearch {
             out.cover = song.pic_url;
             out.durationMs = song.duration;
             out.vip = song.need_vip || song.fee == 1;
-            out.limits = {MusicApi::requestUserId(), song.play_level, song.download_level};
+            out.limits = {MusicApi::requestSessionId(), song.play_level};
             return out;
         }
 

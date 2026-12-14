@@ -9,17 +9,18 @@ namespace MusicApi {
     namespace {
         const char* const SESSION = "Session";
 
-        std::unique_ptr<Client> instance;
+        std::shared_ptr<Client> instance;
         std::unique_ptr<AsyncTasks> tasks;
-        thread_local std::int64_t requestUser = -1;
+        std::uint64_t generation = 0;
+        thread_local std::uint64_t requestSession = 0;
 
         struct RequestScope {
-            std::int64_t previous;
+            std::uint64_t previous;
 
-            explicit RequestScope(std::int64_t user) : previous(std::exchange(requestUser, user)) {}
+            explicit RequestScope(std::uint64_t id) : previous(std::exchange(requestSession, id)) {}
 
             ~RequestScope() {
-                requestUser = previous;
+                requestSession = previous;
             }
         };
 
@@ -39,7 +40,7 @@ namespace MusicApi {
         if (instance) {
             return;
         }
-        instance = std::make_unique<Client>(b_music_base_ncm::ClientConfig{});
+        setClient(std::make_shared<Client>());
         tasks = std::make_unique<AsyncTasks>();
         restoreSession();
     }
@@ -66,25 +67,33 @@ namespace MusicApi {
         return *instance;
     }
 
-    std::int64_t requestUserId() {
-        return requestUser;
+    void setClient(std::shared_ptr<Client> client) {
+        instance = std::move(client);
+        ++generation;
+    }
+
+    std::uint64_t sessionId() {
+        return generation;
+    }
+
+    std::uint64_t requestSessionId() {
+        return requestSession;
     }
 
     void post(Work work, AsyncTasks::Failure fail) {
         if (!instance || !tasks || !work) {
             return;
         }
-        Client* target = instance.get();
-        std::int64_t user = Account::restoring() ? -1 : Account::profile().userId;
+        auto id = Account::restoring() ? 0 : generation;
         tasks->run(
-                [target, user, work = std::move(work)](std::stop_token stop) -> AsyncTasks::Continuation {
-                    RequestScope scope(user);
+                [target = instance, id, work = std::move(work)](std::stop_token stop) -> AsyncTasks::Continuation {
+                    RequestScope scope(id);
                     auto next = work(*target, stop);
                     if (!next) {
                         return nullptr;
                     }
-                    return [user, next = std::move(next)] {
-                        RequestScope scope(user);
+                    return [id, next = std::move(next)] {
+                        RequestScope scope(id);
                         next();
                     };
                 },
@@ -92,7 +101,8 @@ namespace MusicApi {
     }
 
     bool hasSession() {
-        return instance && instance->cookies().cookie_value("MUSIC_U").has_value();
+        auto value = instance ? instance->cookies().cookie_value("MUSIC_U") : std::nullopt;
+        return value && !value->empty();
     }
 
     std::string describe(const b_music_base_ncm::Error& error) {
@@ -114,15 +124,15 @@ namespace MusicApi {
 
     void endSession(bool logout) {
         Store::remove(SESSION);
-        post(
-                [logout](Client& client, std::stop_token) -> AsyncTasks::Continuation {
-                    if (logout) {
-                        (void) client.logout();
-                    }
-                    client.cookies().clear();
-                    client.cookies().init_defaults();
-                    return nullptr;
-                },
-                nullptr);
+        auto previous = instance;
+        setClient(std::make_shared<Client>());
+        if (logout && previous && tasks) {
+            tasks->run(
+                    [previous](std::stop_token) -> AsyncTasks::Continuation {
+                        (void) previous->logout();
+                        return nullptr;
+                    },
+                    nullptr);
+        }
     }
 }

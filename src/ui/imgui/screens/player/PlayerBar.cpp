@@ -25,6 +25,7 @@
 #include "ui/imgui/panel/UiState.h"
 #include "ui/imgui/panel/UiTheme.h"
 #include "ui/imgui/panel/UiWidgets.h"
+#include "ui/imgui/theme/ThemeStyle.h"
 
 #include <algorithm>
 #include <cmath>
@@ -171,7 +172,7 @@ namespace PlayerBar {
 
             bool itemIcon(float cx, float cy, uint32_t tint) override {
                 if (itemEnabled()) {
-                    return false;
+                    return !ThemeStyle::icons();
                 }
                 SvgIcon::draw(SvgIcon::Shape::Lock, cx, cy, 14.0f, tint);
                 return true;
@@ -186,6 +187,7 @@ namespace PlayerBar {
         };
 
         void qualityMenu(float right, float bottom) {
+            Player::requestQuality();
             MenuItems items;
             for (int i = 0; i < Player::QUALITY_COUNT; i++) {
                 items.push_back(std::make_shared<QualityItem>((Player::Quality) i));

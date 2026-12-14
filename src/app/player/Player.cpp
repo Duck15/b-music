@@ -45,9 +45,26 @@ namespace Player {
         std::string outputName;
         Mode playMode = Mode::Loop;
         Quality preferred = Quality::Exhigh;
-        std::int64_t qualitySong = 0;
-        MusicSearch::QualityLimits limits;
-        int qualitySerial = 0;
+
+        struct QualityState {
+            enum class Status { Idle, Loading, Ready, Failed };
+            static constexpr int delays[] = {3, 15, 60};
+
+            std::int64_t song = 0;
+            MusicSearch::QualityLimits limits;
+            unsigned serial = 0;
+            Status status = Status::Idle;
+            std::chrono::steady_clock::time_point retryAt;
+            size_t failures = 0;
+
+            void reset() {
+                unsigned next = serial + 1;
+                *this = {};
+                serial = next;
+            }
+        };
+
+        QualityState access;
         std::string delivered;
         bool trialClip = false;
         std::string likeLabel;
@@ -187,18 +204,26 @@ namespace Player {
             }
         }
 
-        int levelIndex(const std::string& key) {
+        std::optional<Quality> qualityOf(std::string_view key) {
             for (int i = 0; i < QUALITY_COUNT; i++) {
                 if (key == LEVEL_KEYS[i]) {
-                    return i;
+                    return (Quality) i;
                 }
             }
-            return key == "none" ? -1 : QUALITY_COUNT;
+            return std::nullopt;
+        }
+
+        bool allowed(Quality value, std::string_view level) {
+            if (level == "none") {
+                return false;
+            }
+            auto maximum = qualityOf(level);
+            return !maximum || value <= *maximum;
         }
 
         std::string levelName(const std::string& key) {
-            int index = levelIndex(key);
-            return index >= 0 && index < QUALITY_COUNT ? QUALITY_NAMES[index] : "";
+            auto value = qualityOf(key);
+            return value ? qualityName(*value) : "";
         }
 
         const MusicSearch::QualityLimits* qualitySource() {
@@ -206,46 +231,64 @@ namespace Player {
             if (!song || !song->file.empty() || song->id <= 0 || Account::restoring()) {
                 return nullptr;
             }
-            std::int64_t user = Account::profile().userId;
-            if (song->id == qualitySong && limits.userId == user) {
-                return &limits;
+            auto sessionId = MusicApi::sessionId();
+            if (song->id == access.song && access.limits.session == sessionId) {
+                return &access.limits;
             }
-            return song->limits.userId == user ? &song->limits : nullptr;
+            return song->limits.session == sessionId ? &song->limits : nullptr;
         }
 
-        void refreshQuality() {
+        void refreshQuality(bool opening = false) {
+            using Status = QualityState::Status;
             const auto* song = current();
-            std::int64_t id = song && song->file.empty() && !Account::restoring() ? song->id : 0;
-            std::int64_t user = Account::profile().userId;
-            if (id == qualitySong && user == limits.userId) {
+            if (!song || song->id <= 0 || !song->file.empty() || Account::restoring() || !MusicApi::ready()) {
+                if (access.song) {
+                    access.reset();
+                }
                 return;
             }
-            if (id > 0 && !Account::signedIn() && MusicApi::hasSession()) {
-                qualitySong = 0;
+            const auto id = song->id;
+            const auto sessionId = MusicApi::sessionId();
+            if (access.song != id || access.limits.session != sessionId) {
+                access.reset();
+                access.song = id;
+                access.limits.session = sessionId;
+                if (song->limits.session == sessionId && !song->limits.play.empty()) {
+                    access.limits = song->limits;
+                    access.status = Status::Ready;
+                }
+            }
+            if (access.status == Status::Ready || access.status == Status::Loading) {
                 return;
             }
-            int serial = ++qualitySerial;
-            qualitySong = id;
-            limits = id > 0 && song->limits.userId == user ? song->limits : MusicSearch::QualityLimits{};
-            limits.userId = user;
-            if (id <= 0 || (!limits.play.empty() && !limits.download.empty())) {
+            constexpr size_t retries = std::size(QualityState::delays);
+            if (access.status == Status::Failed &&
+                (std::chrono::steady_clock::now() < access.retryAt || (!opening && access.failures > retries))) {
                 return;
             }
+            access.status = Status::Loading;
+            unsigned serial = ++access.serial;
             MusicApi::request<b_music_base_ncm::MusicDetail>(
                     [id](MusicApi::Client& client) { return client.get_song_detail(id); },
-                    [id, user, serial](MusicApi::Result<b_music_base_ncm::MusicDetail> result) {
+                    [id, sessionId, serial](MusicApi::Result<b_music_base_ncm::MusicDetail> result) {
                         const auto* track = current();
-                        if (serial != qualitySerial || Account::restoring() || user != Account::profile().userId ||
-                            !track || track->id != id || !track->file.empty() || !result || result->song_id != id) {
+                        if (serial != access.serial) {
                             return;
                         }
-                        if (!result->play_level.empty()) {
-                            limits.play = result->play_level;
+                        if (Account::restoring() || sessionId != MusicApi::sessionId() || !track || track->id != id ||
+                            !track->file.empty()) {
+                            access.reset();
+                            return;
                         }
-                        if (!result->download_level.empty()) {
-                            limits.download = result->download_level;
+                        if (!result || !result->is_success || result->song_id != id) {
+                            access.status = Status::Failed;
+                            int delay = QualityState::delays[std::min(access.failures++, retries - 1)];
+                            access.retryAt = std::chrono::steady_clock::now() + std::chrono::seconds(delay);
+                            return;
                         }
-                        list[at].limits = limits;
+                        access.status = Status::Ready;
+                        access.limits = {sessionId, result->play_level};
+                        list[at].limits = access.limits;
                     });
         }
 
@@ -500,8 +543,7 @@ namespace Player {
     }
 
     void stop() {
-        ++qualitySerial;
-        qualitySong = 0;
+        access.reset();
         listen();
         report("ui");
         saveQueue();
@@ -593,8 +635,7 @@ namespace Player {
     }
 
     void clear() {
-        ++qualitySerial;
-        qualitySong = 0;
+        access.reset();
         listen();
         report("ui");
         ++ticket;
@@ -823,14 +864,21 @@ namespace Player {
         return preferred;
     }
 
-    bool canPlayQuality(Quality value) {
-        const auto* source = qualitySource();
-        return !source || (int) value <= levelIndex(source->play);
+    void requestQuality() {
+        refreshQuality(true);
     }
 
-    bool canDownloadQuality(Quality value) {
+    bool canPlayQuality(Quality value) {
         const auto* source = qualitySource();
-        return !source || (int) value <= levelIndex(source->download);
+        return !source || allowed(value, source->play);
+    }
+
+    bool canSetQuality(Quality value) {
+        switch (Account::profile().membership) {
+            case Account::Membership::Free: return value <= Quality::Exhigh;
+            case Account::Membership::Vip: return value <= Quality::Jyeffect;
+            default: return true;
+        }
     }
 
     void setQuality(Quality value) {

@@ -1,9 +1,11 @@
 #include "ui/imgui/screens/settings/SettingsScreen.h"
+#include "app/music/Account.h"
 #include "app/music/Downloads.h"
 #include "app/music/Lyrics.h"
 #include "app/player/Player.h"
 #include "app/system/AppInfo.h"
 #include "app/system/Config.h"
+#include "app/system/Json.h"
 #include "app/system/Paths.h"
 #include "app/system/Platform.h"
 #include "app/system/ProxyHttp.h"
@@ -78,11 +80,13 @@ namespace SettingsScreen {
             return Page::right() - mainX();
         }
 
-        void select(const std::string& id, const std::shared_ptr<Choice>& choice, float rowY, bool blocked,
+        bool select(const std::string& id, const std::shared_ptr<Choice>& choice, float rowY, bool blocked,
                     float width = SELECT_W) {
             SelectWidget widget(id, choice);
             widget.bounds(Page::controlRight() - width, rowY + Page::FIELD_Y, width, FIELD_H).block(blocked);
+            bool showing = widget.showing();
             widget.paint();
+            return !showing && widget.showing();
         }
 
         void toggle(const std::string& id, std::function<bool()> read, std::function<void(bool)> write, float rowY,
@@ -144,8 +148,11 @@ namespace SettingsScreen {
             }
 
             std::string label() override {
-                int value = download ? Config::data().value("downloadQuality", -1) : (int) Player::quality();
-                return value >= -1 && value < Player::QUALITY_COUNT ? name(value) : "";
+                if (!download) {
+                    return Player::qualityName(Player::quality());
+                }
+                int value = Json::integer(Config::data(), "downloadQuality", -1);
+                return name(value >= 0 && value < Player::QUALITY_COUNT ? value : -1);
             }
 
             bool optionEnabled(const std::string& option) override {
@@ -156,8 +163,7 @@ namespace SettingsScreen {
                 if (value == -1) {
                     return true;
                 }
-                Player::Quality quality = (Player::Quality) value;
-                return download ? Player::canDownloadQuality(quality) : Player::canPlayQuality(quality);
+                return Player::canSetQuality((Player::Quality) value);
             }
 
             bool selected(const std::string& option) override {
@@ -198,7 +204,9 @@ namespace SettingsScreen {
 
         void qualitySelect(bool download, float y, bool blocked) {
             auto choice = std::make_shared<QualityChoice>(download);
-            select(choice->owner, choice, y, blocked);
+            if (select(choice->owner, choice, y, blocked)) {
+                Account::refreshMembership();
+            }
         }
 
         void cardPage(const std::string& id, int rows, bool covered, const std::function<void(float, bool)>& paint) {

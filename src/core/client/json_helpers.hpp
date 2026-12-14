@@ -10,6 +10,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace b_music_base_ncm::detail {
@@ -211,17 +212,19 @@ parse_music_detail(const nlohmann::json &song_obj,
     m.pic_url = j_str(*al, "picUrl");
   }
 
-  const nlohmann::json *effective_priv = priv_obj;
-  if (effective_priv == nullptr && song_obj.contains("privilege") &&
-      song_obj["privilege"].is_object()) {
-    effective_priv = &song_obj["privilege"];
+  const auto matches = [&](const nlohmann::json &priv) {
+    return priv.is_object() &&
+           (!priv.contains("id") || j_i64(priv, "id", 0) == m.song_id);
+  };
+  const auto *effective_priv = priv_obj;
+  if (!effective_priv || !matches(*effective_priv)) {
+    const auto it = song_obj.find("privilege");
+    effective_priv = it != song_obj.end() && matches(*it) ? &*it : nullptr;
   }
 
-  if (effective_priv != nullptr && effective_priv->is_object()) {
-    if (j_i64(*effective_priv, "id", m.song_id) == m.song_id) {
-      m.play_level = j_str(*effective_priv, "plLevel");
-      m.download_level = j_str(*effective_priv, "dlLevel");
-    }
+  if (effective_priv) {
+    m.play_level = j_str(*effective_priv, "plLevel");
+    m.download_level = j_str(*effective_priv, "dlLevel");
     m.fee = j_int(*effective_priv, "fee", j_int(song_obj, "fee", 0));
     m.sp = j_int(*effective_priv, "sp", 7);
     const int st = j_int(*effective_priv, "st", 0);
@@ -236,6 +239,29 @@ parse_music_detail(const nlohmann::json &song_obj,
   }
 
   return m;
+}
+
+inline std::vector<MusicDetail> parse_music_details(const nlohmann::json &songs,
+                                                    const nlohmann::json &doc) {
+  std::unordered_map<std::int64_t, const nlohmann::json *> by_id;
+  const auto privs = doc.find("privileges");
+  if (privs != doc.end() && privs->is_array()) {
+    by_id.reserve(privs->size());
+    for (const auto &priv : *privs) {
+      const auto id = j_i64(priv, "id", 0);
+      if (id > 0) {
+        by_id.emplace(id, &priv);
+      }
+    }
+  }
+  std::vector<MusicDetail> out;
+  out.reserve(songs.size());
+  for (const auto &song : songs) {
+    const auto it = by_id.find(j_i64(song, "id", 0));
+    out.push_back(
+        parse_music_detail(song, it == by_id.end() ? nullptr : it->second));
+  }
+  return out;
 }
 
 inline PlaylistSummary parse_playlist_summary(const nlohmann::json &item) {

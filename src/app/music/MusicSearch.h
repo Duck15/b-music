@@ -14,9 +14,8 @@ namespace b_music_base_ncm {
 namespace MusicSearch {
 
     struct QualityLimits {
-        std::int64_t userId = -1;
+        std::uint64_t session = 0;
         std::string play;
-        std::string download;
     };
 
     struct Song {

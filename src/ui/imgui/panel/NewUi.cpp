@@ -841,10 +841,11 @@ namespace NewUi {
         if (options.size() <= 6) {
             return 0;
         }
+        const std::string active = choice->label();
         int index = -1;
         for (size_t i = 0; i < options.size() && index < 0; i++) {
-            if (choice->selected(options[i]) ||
-                (!choice->optionEnabled(options[i]) && choice->label() == options[i])) {
+            const auto& option = options[i];
+            if (choice->selected(option) || (!choice->optionEnabled(option) && choice->optionLabel(option) == active)) {
                 index = (int) i;
             }
         }
@@ -970,11 +971,17 @@ namespace NewUi {
         if (popupOpen && search && popupSearchFocused && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
             UiOverlays::close(UiOverlays::popup);
         }
+        int firstEnabled = 0;
+        if (search && !query.empty()) {
+            while (firstEnabled < count && !choice->optionEnabled(options[firstEnabled])) {
+                firstEnabled++;
+            }
+        }
         if (popupOpen && search && popupSearchFocused && !query.empty() && count > 0 &&
             (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false))) {
-            if (choice->optionEnabled(options.front())) {
+            if (firstEnabled < count) {
                 UiSound::request(UiSound::TICK);
-                choice->choose(options.front());
+                choice->choose(options[firstEnabled]);
                 if (!popupMulti) {
                     popupOpen = false;
                     endPopupSearch();
@@ -1126,10 +1133,10 @@ namespace NewUi {
                 continue;
             }
             bool inView = mouseY >= viewTop && mouseY <= viewTop + viewH;
-            bool keyTarget = search && i == 0 && !query.empty() && !rawHit(px, viewTop, sizeX, viewH);
+            bool keyTarget = search && i == firstEnabled && !query.empty() && !rawHit(px, viewTop, sizeX, viewH);
             bool enabled = choice->optionEnabled(option);
-            bool rowHover = enabled && popupOpen && popupDragFrom < 0 &&
-                            ((hit(rx, ry, rowW, 32) && inView) || keyTarget);
+            bool rowHover =
+                    enabled && popupOpen && popupDragFrom < 0 && ((hit(rx, ry, rowW, 32) && inView) || keyTarget);
             float hover = UiState::motion("popup#row" + option, rowHover ? 1.0f : 0.0f, 22.0f);
             float lift = UiState::motion("popup#lift" + option, 0.0f, 16.0f);
             if (lift > 0.001f) {
