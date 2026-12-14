@@ -89,6 +89,12 @@ namespace MainWindow {
         constexpr float BUTTON_SIZE = 26.0f;
         constexpr float BUTTON_MARGIN = 14.0f;
         constexpr float DIVIDER_H = 12.0f;
+        constexpr float SECTION_H = 26.0f;
+        constexpr float SECTION_STEP = 28.0f;
+        constexpr float SECTION_TEXT = 12.0f;
+        constexpr float SECTION_COUNT = 11.5f;
+        constexpr float SECTION_CHEVRON = 12.0f;
+        constexpr float SECTION_STROKE = 1.4f;
         constexpr float SCROLL_ROOM = 8.0f;
         constexpr float COVER_SIZE = 18.0f;
         constexpr float SIDEBAR_MIN_W = 160.0f;
@@ -143,6 +149,14 @@ namespace MainWindow {
             std::string cover;
         };
 
+        struct Group {
+            std::string id;
+            std::string title;
+            bool collapsible = false;
+            bool* folded = nullptr;
+            std::vector<Item> items;
+        };
+
         const std::vector<Item> DISCOVER = {
                 {"nav#recommend", Icon::HOME, "推荐", PAGE_RECOMMEND, ""},
                 {"nav#follow", Icon::USERS, "关注", PAGE_FOLLOW, ""},
@@ -162,6 +176,8 @@ namespace MainWindow {
         float sideW = SIDEBAR_WIDTH;
         float customSidebarW = 0.0f;
         bool widthLoaded = false;
+        bool createdFolded = false;
+        bool subscribedFolded = false;
         bool resizingSidebar = false;
         bool gripMoved = false;
         bool gripHovered = false;
@@ -282,8 +298,8 @@ namespace MainWindow {
             return Account::signedIn() || publicPage(page);
         }
 
-        std::vector<std::vector<Item>> groups() {
-            std::vector<std::vector<Item>> all;
+        std::vector<Group> groups() {
+            std::vector<Group> all;
             if (!Account::signedIn()) {
                 std::vector<Item> open;
                 for (const Item& item : DISCOVER) {
@@ -291,13 +307,14 @@ namespace MainWindow {
                         open.push_back(item);
                     }
                 }
-                all.push_back(std::move(open));
+                all.push_back({"", "", false, nullptr, std::move(open)});
                 return all;
             }
-            all.push_back(DISCOVER);
-            all.push_back(MINE);
-            all.push_back(playlistItems(Library::created()));
-            all.push_back(playlistItems(Library::subscribed()));
+            all.push_back({"", "", false, nullptr, DISCOVER});
+            all.push_back({"", "", false, nullptr, MINE});
+            all.push_back({"sidebar#created", "我创建的歌单", true, &createdFolded, playlistItems(Library::created())});
+            all.push_back(
+                    {"sidebar#subscribed", "我收藏的歌单", true, &subscribedFolded, playlistItems(Library::subscribed())});
             return all;
         }
 
@@ -390,6 +407,43 @@ namespace MainWindow {
         }
 
         std::int64_t playlistOf(int page);
+        void storeSidebarFolds();
+
+        void sectionHeader(const Group& group, float y, float w, float open, bool blocked) {
+            float x = ITEM_X;
+            bool hovered = !blocked && NewUi::hit(x, y, w, SECTION_H);
+            float response = UiState::motion(group.id + "#hover", hovered ? 1.0f : 0.0f, 16.0f);
+            if (response > 0.001f) {
+                UiRender::roundRect(x, y, w, SECTION_H, 7.0f, UiTheme::overlay(Ui::round(12 * response)));
+            }
+            float arrowCx = x + w - 12.0f;
+            float arrowCy = y + SECTION_H * 0.5f;
+            uint32_t arrowInk = UiRender::mix(UiTheme::textMuted(), UiTheme::textPrimary(), response);
+            SvgIcon::chevron(open, arrowCx, arrowCy, SECTION_CHEVRON, arrowInk, SECTION_STROKE);
+            std::string count = std::to_string(group.items.size());
+            float countW = UiFont::width(count, UiFont::MEDIUM, SECTION_COUNT);
+            float countX = arrowCx - 11.0f - countW;
+            uint32_t countInk = UiRender::mix(UiTheme::textFaint(), UiTheme::textMuted(), response);
+            UiRender::textY(count, countX, y, SECTION_H, countInk, UiFont::MEDIUM, SECTION_COUNT);
+            float labelX = x + 8.0f;
+            float labelRoom = std::max(0.0f, countX - labelX - 8.0f);
+            std::string shown = UiFont::fitEnd(group.title, UiFont::MEDIUM, SECTION_TEXT, labelRoom);
+            uint32_t titleInk = UiRender::mix(UiTheme::textMuted(), UiTheme::textPrimary(), response);
+            UiRender::textY(shown, labelX, y, SECTION_H, titleInk, UiFont::MEDIUM, SECTION_TEXT);
+            if (hovered) {
+                UiCursor::hand();
+                if (shown != group.title) {
+                    NewUi::tooltipText = group.title;
+                    NewUi::tooltipX = labelX;
+                    NewUi::tooltipY = y + SECTION_H + 4.0f;
+                }
+            }
+            if (!blocked && NewUi::click(x, y, w, SECTION_H) && group.folded != nullptr) {
+                *group.folded = !*group.folded;
+                storeSidebarFolds();
+                UiSound::request(UiSound::TICK);
+            }
+        }
 
         void navItem(const Item& item, float y, float w, bool blocked) {
             NavItemWidget widget(item.id, Ui::glyph(item.glyph), item.label);
@@ -538,6 +592,12 @@ namespace MainWindow {
             if (auto it = doc.find("sidebarWidth"); it != doc.end() && it->is_number()) {
                 customSidebarW = std::clamp(it->get<float>(), SIDEBAR_MIN_W, SIDEBAR_MAX_W);
             }
+            if (auto it = doc.find("sidebarCreatedFolded"); it != doc.end() && it->is_boolean()) {
+                createdFolded = it->get<bool>();
+            }
+            if (auto it = doc.find("sidebarSubscribedFolded"); it != doc.end() && it->is_boolean()) {
+                subscribedFolded = it->get<bool>();
+            }
         }
 
         float openSidebarWidth() {
@@ -551,6 +611,12 @@ namespace MainWindow {
             } else {
                 Config::data().erase("sidebarWidth");
             }
+            Config::save();
+        }
+
+        void storeSidebarFolds() {
+            Config::data()["sidebarCreatedFolded"] = createdFolded;
+            Config::data()["sidebarSubscribedFolded"] = subscribedFolded;
             Config::save();
         }
 
@@ -615,14 +681,25 @@ namespace MainWindow {
             brand();
             UiRender::unscissor();
 
-            std::vector<std::vector<Item>> all = groups();
+            std::vector<Group> all = groups();
+            std::vector<float> opens(all.size(), 1.0f);
             float contentH = 0.0f;
             bool first = true;
-            for (const std::vector<Item>& group : all) {
-                if (group.empty()) {
+            for (size_t gi = 0; gi < all.size(); ++gi) {
+                const Group& group = all[gi];
+                if (group.items.empty()) {
                     continue;
                 }
-                contentH += (first ? 0.0f : DIVIDER_H) + (float) group.size() * ITEM_STEP;
+                float open = 1.0f;
+                if (group.collapsible && group.folded != nullptr) {
+                    float target = *group.folded ? 0.0f : 1.0f;
+                    open = UiState::motionFrom(group.id + "#open", target, 16.0f, target);
+                }
+                opens[gi] = open;
+                float fullH = (float) group.items.size() * ITEM_STEP;
+                float listH = open <= 0.001f ? 0.0f : (open >= 0.999f ? fullH : fullH * open);
+                float headerH = group.collapsible ? SECTION_STEP : 0.0f;
+                contentH += (first ? 0.0f : DIVIDER_H) + headerH + listH;
                 first = false;
             }
             float listBottom = shellHeight() - LIST_BOTTOM;
@@ -640,8 +717,9 @@ namespace MainWindow {
             bool blocked = !NewUi::rawHit(0, LIST_TOP, sideW, viewH);
             float y = UiRender::snapLayout(LIST_TOP - listSmooth);
             first = true;
-            for (const std::vector<Item>& group : all) {
-                if (group.empty()) {
+            for (size_t gi = 0; gi < all.size(); ++gi) {
+                const Group& group = all[gi];
+                if (group.items.empty()) {
                     continue;
                 }
                 if (!first) {
@@ -649,12 +727,37 @@ namespace MainWindow {
                     y += DIVIDER_H;
                 }
                 first = false;
-                for (const Item& item : group) {
-                    if (y + ITEM_H >= LIST_TOP && y <= listBottom) {
-                        navItem(item, y, rowW, blocked);
+                float open = opens[gi];
+                if (group.collapsible) {
+                    if (y + SECTION_H >= LIST_TOP && y <= listBottom) {
+                        sectionHeader(group, y, rowW, open, blocked);
                     }
-                    y += ITEM_STEP;
+                    y += SECTION_STEP;
                 }
+                float fullH = (float) group.items.size() * ITEM_STEP;
+                float listH = open <= 0.001f ? 0.0f : (open >= 0.999f ? fullH : fullH * open);
+                if (listH > 0.5f) {
+                    bool animating = group.collapsible && open < 0.999f;
+                    float savedAlpha = UiRender::alphaMul;
+                    if (animating) {
+                        UiRender::scissor(0.0f, y, sideW, listH);
+                        UiRender::alphaMul = savedAlpha * std::clamp(open * 1.4f, 0.0f, 1.0f);
+                    }
+                    bool itemBlocked = blocked || (animating && (open < 0.8f || !NewUi::rawHit(0.0f, y, sideW, listH)));
+                    float clipBottom = animating ? std::min(listBottom, y + listH) : listBottom;
+                    float itemY = y;
+                    for (const Item& item : group.items) {
+                        if (itemY + ITEM_H >= LIST_TOP && itemY <= clipBottom) {
+                            navItem(item, itemY, rowW, itemBlocked);
+                        }
+                        itemY += ITEM_STEP;
+                    }
+                    if (animating) {
+                        UiRender::alphaMul = savedAlpha;
+                        UiRender::unscissor();
+                    }
+                }
+                y += listH;
             }
             UiRender::unscissor();
 

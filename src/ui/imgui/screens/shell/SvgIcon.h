@@ -76,5 +76,6 @@ namespace SvgIcon {
               uint32_t textColor);
     void morph(float t, float cx, float cy, float size, uint32_t color);
     void lock(float open, float cx, float cy, float size, uint32_t color);
+    void chevron(float open, float cx, float cy, float size, uint32_t color, float stroke = STROKE);
     void shutdown();
 }
