@@ -298,19 +298,25 @@ namespace MainWindow {
             return Account::signedIn() || publicPage(page);
         }
 
+        bool communityPage(int page) {
+            return page == PAGE_FOLLOW;
+        }
+
         std::vector<Group> groups() {
             std::vector<Group> all;
-            if (!Account::signedIn()) {
-                std::vector<Item> open;
-                for (const Item& item : DISCOVER) {
-                    if (publicPage(item.page)) {
-                        open.push_back(item);
-                    }
+            bool signedIn = Account::signedIn();
+            bool hideCommunity = Appearance::hideSidebarCommunity();
+            std::vector<Item> discover;
+            for (const Item& item : DISCOVER) {
+                if ((!signedIn && !publicPage(item.page)) || (hideCommunity && communityPage(item.page))) {
+                    continue;
                 }
-                all.push_back({"", "", false, nullptr, std::move(open)});
+                discover.push_back(item);
+            }
+            all.push_back({"", "", false, nullptr, std::move(discover)});
+            if (!signedIn) {
                 return all;
             }
-            all.push_back({"", "", false, nullptr, DISCOVER});
             all.push_back({"", "", false, nullptr, MINE});
             all.push_back({"sidebar#created", "我创建的歌单", true, &createdFolded, playlistItems(Library::created())});
             all.push_back(

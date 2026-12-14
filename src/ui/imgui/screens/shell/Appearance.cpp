@@ -153,6 +153,15 @@ namespace Appearance {
         Config::save();
     }
 
+    bool hideSidebarCommunity() {
+        return Json::boolean(Config::data(), "hideSidebarCommunity", false);
+    }
+
+    void setHideSidebarCommunity(bool on) {
+        Config::data()["hideSidebarCommunity"] = on;
+        Config::save();
+    }
+
     bool systemFrame() {
         return Json::boolean(Config::data(), "systemFrame", false);
     }

@@ -414,18 +414,23 @@ namespace SettingsScreen {
             toggle(
                     "settings#rememberWindow", [] { return Appearance::rememberWindow(); },
                     [](bool on) { Appearance::setRememberWindow(on); }, y, blocked);
-            if (!Appearance::traySupported()) {
-                return;
+            if (Appearance::traySupported()) {
+                y += Page::ROW_H;
+
+                Page::label("关闭窗口时", y);
+                select("settings#closeAction",
+                       ModeBinding::mapped<bool>(
+                               "settings#closeAction", [] { return Appearance::closeToTray(); },
+                               [](bool on) { Appearance::setCloseToTray(on); },
+                               {{false, "退出"}, {true, "最小化到托盘"}}),
+                       y, blocked);
             }
             y += Page::ROW_H;
 
-            Page::label("关闭窗口时", y);
-            select("settings#closeAction",
-                   ModeBinding::mapped<bool>(
-                           "settings#closeAction", [] { return Appearance::closeToTray(); },
-                           [](bool on) { Appearance::setCloseToTray(on); },
-                           {{false, "退出"}, {true, "最小化到托盘"}}),
-                   y, blocked);
+            Page::label("隐藏侧栏社区", y);
+            toggle(
+                    "settings#hideSidebarCommunity", [] { return Appearance::hideSidebarCommunity(); },
+                    [](bool on) { Appearance::setHideSidebarCommunity(on); }, y, blocked);
         }
 
         void aboutRows(float y, bool blocked) {
@@ -451,7 +456,7 @@ namespace SettingsScreen {
                 case SECTION_DOWNLOADS: cardPage("settings#downloads", 6, covered, downloadRows); break;
                 case SECTION_NETWORK: cardPage("settings#network", 1, covered, networkRows); break;
                 case SECTION_LOOK:
-                    cardPage("settings#look", Appearance::traySupported() ? 8 : 7, covered, lookRows);
+                    cardPage("settings#look", Appearance::traySupported() ? 9 : 8, covered, lookRows);
                     break;
                 case SECTION_ABOUT: cardPage("settings#about", 3, covered, aboutRows); break;
                 default: cardPage("settings#playback", 5, covered, playbackRows); break;
