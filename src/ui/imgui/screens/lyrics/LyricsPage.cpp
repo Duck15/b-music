@@ -427,6 +427,7 @@ namespace LyricsPage {
 
     void close() {
         wanted = false;
+        NewUi::closeMenu();
     }
 
     void toggle() {

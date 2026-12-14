@@ -4,12 +4,16 @@
 #include "app/music/Lyrics.h"
 #include "app/player/Player.h"
 #include "app/system/Config.h"
+#include "app/system/Notices.h"
+#include "ui/imgui/menu/MenuItems.h"
+#include "ui/imgui/panel/Icon.h"
 #include "ui/imgui/screens/shell/Page.h"
 #include "ui/imgui/screens/shell/SvgIcon.h"
 
 #include "ui/imgui/panel/NewUi.h"
 #include "ui/imgui/panel/UiCursor.h"
 #include "ui/imgui/panel/UiFont.h"
+#include "ui/imgui/panel/UiInput.h"
 #include "ui/imgui/panel/UiRender.h"
 #include "ui/imgui/panel/UiSound.h"
 #include "ui/imgui/panel/UiState.h"
@@ -17,6 +21,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -54,6 +59,8 @@ namespace LyricsView {
         constexpr float PAD_X = 16.0f;
         constexpr float WHEEL_ROWS = 1.8f;
         constexpr int BALANCE_STEPS = 14;
+        constexpr const char* LYRIC_MENU = "menu#lyric";
+        constexpr float MENU_WIDTH = 176.0f;
 
         struct Metrics {
             float size = 32.0f;
@@ -95,6 +102,8 @@ namespace LyricsView {
             bool right = false;
             std::vector<Row> rows;
             std::vector<Row> extra;
+            std::string original;
+            std::string translation;
             float height = 0.0f;
             float width = 0.0f;
             float y = 0.0f;
@@ -128,6 +137,65 @@ namespace LyricsView {
         float idle = 0.0f;
         float reveal = 0.0f;
         float clock = 0.0f;
+        int menuLine = -1;
+
+        void closeLyricMenu() {
+            if (NewUi::menuOwner == LYRIC_MENU) {
+                NewUi::closeMenu();
+            }
+            menuLine = -1;
+        }
+
+        std::string timestampOf(int ms) {
+            int clamped = std::max(0, ms);
+            int minutes = clamped / 60000;
+            int seconds = (clamped / 1000) % 60;
+            int millis = clamped % 1000;
+            char out[24];
+            std::snprintf(out, sizeof(out), "[%02d:%02d.%03d]", minutes, seconds, millis);
+            return out;
+        }
+
+        void openLyricMenu(int index, bool synced, float x, float y) {
+            if (index < 0 || index >= (int) items.size()) {
+                return;
+            }
+            const Item& item = items[(size_t) index];
+            if (item.interlude || item.credit || item.original.empty()) {
+                return;
+            }
+            if (volumeOpen) {
+                volumeOpen = false;
+            }
+            std::string original = item.original;
+            std::string translation = item.translation;
+            int startMs = item.start;
+            menuLine = index;
+            NewUi::openMenu(
+                    LYRIC_MENU,
+                    [original, translation, startMs, synced] {
+                        MenuItems entries;
+                        entries.push_back(ActionMenuItem::make("复制原文", Icon::COPY, [original] {
+                            UiInput::setClipboard(original);
+                            Notices::add(Notices::Kind::Done, "原文已复制", 1500);
+                        }));
+                        if (!translation.empty()) {
+                            entries.push_back(ActionMenuItem::make("复制译文", Icon::COPY, [translation] {
+                                UiInput::setClipboard(translation);
+                                Notices::add(Notices::Kind::Done, "译文已复制", 1500);
+                            }));
+                        }
+                        if (synced) {
+                            std::string stamp = timestampOf(startMs);
+                            entries.push_back(ActionMenuItem::make("复制时间戳", Icon::COPY, [stamp] {
+                                                  UiInput::setClipboard(stamp);
+                                                  Notices::add(Notices::Kind::Done, "时间戳已复制", 1500);
+                                              })->keys(stamp));
+                        }
+                        return entries;
+                    },
+                    x, y, MENU_WIDTH);
+        }
 
         uint32_t white(float alpha) {
             int a = (int) std::lround(std::clamp(alpha, 0.0f, 1.0f) * 255.0f);
@@ -406,6 +474,8 @@ namespace LyricsView {
                 }
                 return item;
             }
+            item.original = line.text;
+            item.translation = line.translation;
             std::vector<Token> tokens;
             if (!line.words.empty()) {
                 item.dynamic = true;
@@ -471,6 +541,7 @@ namespace LyricsView {
                 browse = 0.0f;
                 browseShown = 0.0f;
                 reveal = 0.0f;
+                closeLyricMenu();
             }
             items = std::move(next);
             builtRevision = revision;
@@ -851,6 +922,9 @@ namespace LyricsView {
     }
 
     void setMotion(bool on) {
+        if (on) {
+            closeLyricMenu();
+        }
         motionState = on ? 1 : 0;
         Config::data()["lyricMode"] = on ? "motion" : "scroll";
         Config::save();
@@ -858,6 +932,7 @@ namespace LyricsView {
     }
 
     void reset() {
+        closeLyricMenu();
         LyricsMotion::reset();
         volumeOpen = false;
         volumeDrag = false;
@@ -880,13 +955,16 @@ namespace LyricsView {
         }
         Metrics m = metricsFor(w);
         if (Lyrics::state() == Lyrics::State::Loading) {
+            closeLyricMenu();
             waiting(staged() ? x + w * 0.5f - m.size * 0.5f : x + PAD_X, y + h * (staged() ? 0.48f : ANCHOR), alpha, m);
             return;
         }
         if (Lyrics::state() != Lyrics::State::Ready) {
+            closeLyricMenu();
             return;
         }
         if (staged()) {
+            closeLyricMenu();
             LyricsMotion::draw(x, y, w, h, alpha);
             return;
         }
@@ -896,6 +974,7 @@ namespace LyricsView {
             build(w, m, revision, translation);
         }
         if (items.empty()) {
+            closeLyricMenu();
             return;
         }
         bool synced = Lyrics::synced();
@@ -938,8 +1017,14 @@ namespace LyricsView {
             idle = 0.0f;
             browse += wheel * m.rowH * WHEEL_ROWS;
         }
+        bool menuOpen = NewUi::menuOwner == LYRIC_MENU;
+        if (!menuOpen) {
+            menuLine = -1;
+        }
         if (browsing) {
-            idle += dt;
+            if (!menuOpen) {
+                idle += dt;
+            }
             float low = h * 0.5f - (anchor + contentHeight - origin);
             float high = h * 0.5f - anchor + origin;
             browse = std::clamp(browse, std::min(low, 0.0f), std::max(high, 0.0f));
@@ -979,14 +1064,15 @@ namespace LyricsView {
             float fade = edgeFade(top, bottom, viewTop, viewBottom) * fadeIn;
             bool over = visible && !blocked && !onToggle && !item.credit && span > 1.0f &&
                     NewUi::hit(x, std::max(viewTop, top - m.padY), w, span + m.padY * 2.0f);
-            item.hover = approach(item.hover, over ? 1.0f : 0.0f, 14.0f, dt);
+            bool picked = menuOpen && (int) i == menuLine;
+            item.hover = approach(item.hover, (over || picked) ? 1.0f : 0.0f, 14.0f, dt);
             bool sung = synced && !item.interlude && !item.credit && ms >= (double) item.start &&
                     ms < (double) item.start + (double) item.duration;
             bool focused = ((int) i == highlight || sung) && !item.credit;
             item.focus = approach(item.focus, focused ? 1.0f : 0.0f, 8.5f, dt);
-            float blurGoal = browsing || !synced || item.credit || over || focused ? 0.0f : blurFor(distance);
+            float blurGoal = browsing || !synced || item.credit || over || picked || focused ? 0.0f : blurFor(distance);
             item.blur = approach(item.blur, blurGoal, 7.0f, dt);
-            item.dim = approach(item.dim, browsing || !synced || over ? BROWSE : INACTIVE, 6.0f, dt);
+            item.dim = approach(item.dim, browsing || !synced || over || picked ? BROWSE : INACTIVE, 6.0f, dt);
             if (!visible || fade <= 0.002f) {
                 continue;
             }
@@ -1027,6 +1113,11 @@ namespace LyricsView {
             UiCursor::hand();
             if (!blocked && !onToggle && NewUi::click(x, y, w, h)) {
                 clicked = hovered;
+            }
+            if (!blocked && !onToggle && NewUi::rightClick && !items[(size_t) hovered].interlude &&
+                !items[(size_t) hovered].original.empty()) {
+                NewUi::rightClick = false;
+                openLyricMenu(hovered, synced, NewUi::mouseX, NewUi::mouseY);
             }
         }
         float k = UiRender::uiScale * UiRender::pixelScale();
