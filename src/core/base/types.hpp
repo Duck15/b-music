@@ -254,6 +254,8 @@ struct LyricResult {
   std::string roma;
   std::string dynamic;
   int approx_lines = 0;
+  std::string lyric_user;
+  std::string trans_user;
 };
 
 struct DynamicLyricWord {

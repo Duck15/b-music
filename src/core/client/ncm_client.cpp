@@ -1083,6 +1083,13 @@ Result<LyricResult> CloudMusicClient::get_lyric(std::int64_t id) {
   out.original =
       replace_all_str(j_str(doc["lrc"], "lyric"), "\xE3\x80\x80", " ");
 
+  if (doc.contains("lyricUser") && doc["lyricUser"].is_object()) {
+    out.lyric_user = j_str(doc["lyricUser"], "nickname");
+  }
+  if (doc.contains("transUser") && doc["transUser"].is_object()) {
+    out.trans_user = j_str(doc["transUser"], "nickname");
+  }
+
   if (doc.contains("ytlrc") && doc["ytlrc"].is_object() &&
       !j_str(doc["ytlrc"], "lyric").empty()) {
     out.translation = j_str(doc["ytlrc"], "lyric");
