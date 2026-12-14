@@ -4,6 +4,7 @@
 #include "app/system/ProxyHttp.h"
 #include "app/player/Player.h"
 #include "app/system/Config.h"
+#include "app/system/Json.h"
 #include "app/system/Notices.h"
 
 #include <nlohmann/json.hpp>
@@ -42,6 +43,7 @@ namespace Lyrics {
             std::vector<b_music_base_ncm::LyricLine> ncm;
             bool ttmlDone = false;
             bool ttmlBusy = false;
+            bool ttmlWanted = false;
             int ttmlTries = 0;
             std::chrono::steady_clock::time_point ttmlRetry{};
             std::vector<b_music_base_ncm::LyricLine> ttml;
@@ -61,6 +63,7 @@ namespace Lyrics {
         std::int64_t current = 0;
         unsigned clock = 0;
         unsigned revisionCount = 0;
+        int priorityState = -1;
         const std::vector<Line> none;
 
         std::string trim(const std::string& text) {
@@ -586,9 +589,10 @@ namespace Lyrics {
             }
         }
 
-        bool worded(const std::vector<b_music_base_ncm::LyricLine>& lines) {
-            return std::any_of(lines.begin(), lines.end(),
-                               [](const b_music_base_ncm::LyricLine& line) { return !line.dynamic_lyric.empty(); });
+        void fetchTtml(std::int64_t id);
+
+        bool wantsTtml(const Sources& found) {
+            return priority() == Priority::Amll || found.ttmlWanted;
         }
 
         void settle(std::int64_t id) {
@@ -601,33 +605,70 @@ namespace Lyrics {
             unsigned used = target->second.used;
             Applied plan = Applied::None;
             Entry next;
-            bool ncmUsable = found.ncmDone && !found.ncmFailed && !found.ncm.empty();
-            bool useTtml = !found.ttml.empty() && (worded(found.ttml) || (found.ncmDone && !worded(found.ncm)));
-            if (useTtml) {
-                std::vector<b_music_base_ncm::LyricLine> lines = found.ttml;
-                if (ncmUsable) {
-                    borrowTranslations(lines, found.ncm);
+            if (priority() == Priority::Ncm) {
+                if (!found.ncmDone) {
+                    return;
                 }
-                next = convert(lines);
-                if (next.state == State::Ready) {
-                    plan = ncmUsable ? Applied::Merged : Applied::Ttml;
-                }
-            }
-            if (plan == Applied::None && found.ncmDone) {
+                Entry ncmEntry;
+                bool needFallback = found.ncmFailed;
                 if (!found.ncmFailed) {
+                    ncmEntry = convert(found.ncm);
+                    needFallback = ncmEntry.state == State::Missing;
+                }
+                if (!needFallback) {
                     plan = Applied::Ncm;
-                } else if (found.ttmlDone) {
-                    plan = Applied::Failed;
+                    next = std::move(ncmEntry);
+                } else {
+                    found.ttmlWanted = true;
+                    if (!found.ttml.empty()) {
+                        next = convert(found.ttml);
+                        if (next.state == State::Ready) {
+                            plan = Applied::Ttml;
+                        }
+                    }
+                    if (plan == Applied::None) {
+                        if (!found.ttmlDone) {
+                            if (id == current && !found.ttmlBusy &&
+                                std::chrono::steady_clock::now() >= found.ttmlRetry) {
+                                fetchTtml(id);
+                            }
+                            return;
+                        }
+                        if (!found.ncmFailed) {
+                            plan = Applied::Ncm;
+                            next = std::move(ncmEntry);
+                        } else {
+                            plan = Applied::Failed;
+                            next = target->second;
+                            next.state = State::Failed;
+                        }
+                    }
+                }
+            } else {
+                bool ncmUsable = found.ncmDone && !found.ncmFailed && !found.ncm.empty();
+                if (!found.ttml.empty()) {
+                    std::vector<b_music_base_ncm::LyricLine> lines = found.ttml;
+                    if (ncmUsable) {
+                        borrowTranslations(lines, found.ncm);
+                    }
+                    next = convert(lines);
+                    if (next.state == State::Ready) {
+                        plan = ncmUsable ? Applied::Merged : Applied::Ttml;
+                    }
+                }
+                if (plan == Applied::None && found.ncmDone) {
+                    if (!found.ncmFailed) {
+                        plan = Applied::Ncm;
+                        next = convert(found.ncm);
+                    } else if (found.ttmlDone) {
+                        plan = Applied::Failed;
+                        next = target->second;
+                        next.state = State::Failed;
+                    }
                 }
             }
             if (plan == Applied::None || plan == found.applied) {
                 return;
-            }
-            if (plan == Applied::Ncm) {
-                next = convert(found.ncm);
-            } else if (plan == Applied::Failed) {
-                next = target->second;
-                next.state = State::Failed;
             }
             found.applied = plan;
             target->second = std::move(next);
@@ -684,7 +725,7 @@ namespace Lyrics {
                         if (result && !result->empty()) {
                             found.ttml = TtmlLyrics::parse(*result);
                         }
-                        if (!result && id == current) {
+                        if (!result && id == current && wantsTtml(found)) {
                             const std::string& reason = result.error().message;
                             Notices::offer(
                                     Notices::Kind::Failed,
@@ -706,6 +747,35 @@ namespace Lyrics {
         }
     }
 
+    Priority priority() {
+        if (priorityState < 0) {
+            priorityState = Json::text(Config::data(), "lyricPriority", "amll") == "ncm" ? (int) Priority::Ncm
+                                                                                         : (int) Priority::Amll;
+        }
+        return (Priority) priorityState;
+    }
+
+    void setPriority(Priority value) {
+        if (priority() == value) {
+            return;
+        }
+        priorityState = (int) value;
+        Config::data()["lyricPriority"] = value == Priority::Ncm ? "ncm" : "amll";
+        Config::save();
+        for (auto& [id, source] : sources) {
+            source.applied = Applied::None;
+            source.ttmlWanted = false;
+            settle(id);
+        }
+        if (current != 0 && value == Priority::Amll) {
+            auto source = sources.find(current);
+            if (source != sources.end() && !source->second.ttmlDone && !source->second.ttmlBusy) {
+                source->second.ttmlRetry = {};
+                fetchTtml(current);
+            }
+        }
+    }
+
     void poll() {
         const MusicSearch::Song* playing = Player::current();
         std::int64_t id = playing != nullptr ? playing->id : 0;
@@ -720,8 +790,8 @@ namespace Lyrics {
         if (found != cache.end()) {
             found->second.used = ++clock;
             auto source = sources.find(id);
-            if (source != sources.end() && !source->second.ttmlDone && !source->second.ttmlBusy &&
-                std::chrono::steady_clock::now() >= source->second.ttmlRetry) {
+            if (source != sources.end() && wantsTtml(source->second) && !source->second.ttmlDone &&
+                !source->second.ttmlBusy && std::chrono::steady_clock::now() >= source->second.ttmlRetry) {
                 fetchTtml(id);
             }
             return;
@@ -744,7 +814,9 @@ namespace Lyrics {
                     }
                     settle(id);
                 });
-        fetchTtml(id);
+        if (priority() == Priority::Amll) {
+            fetchTtml(id);
+        }
     }
 
     void reload() {

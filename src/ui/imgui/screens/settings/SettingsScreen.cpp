@@ -174,6 +174,16 @@ namespace SettingsScreen {
         }
 
         void lyricsRows(float y, bool blocked) {
+            Page::label("歌词优先来源", y);
+            select("settings#lyricPriority",
+                   ModeBinding::mapped<Lyrics::Priority>(
+                           "settings#lyricPriority", [] { return Lyrics::priority(); },
+                           [](Lyrics::Priority value) { Lyrics::setPriority(value); },
+                           {{Lyrics::Priority::Amll, "AMLL-TTML 数据库"},
+                            {Lyrics::Priority::Ncm, "网易云歌词"}}),
+                   y, blocked);
+            y += Page::ROW_H;
+
             Page::label("歌词显示模式", y);
             select("settings#lyricMode",
                    ModeBinding::mapped<bool>(
@@ -436,7 +446,7 @@ namespace SettingsScreen {
         void drawSection(int section, bool covered) {
             switch (section) {
                 case SECTION_LYRICS:
-                    cardPage("settings#lyrics", DesktopLyrics::supported() ? 8 : 3, covered, lyricsRows);
+                    cardPage("settings#lyrics", DesktopLyrics::supported() ? 9 : 4, covered, lyricsRows);
                     break;
                 case SECTION_DOWNLOADS: cardPage("settings#downloads", 6, covered, downloadRows); break;
                 case SECTION_NETWORK: cardPage("settings#network", 1, covered, networkRows); break;

@@ -7,6 +7,7 @@
 namespace Lyrics {
 
     enum class State { Idle, Loading, Ready, Missing, Instrumental, Failed };
+    enum class Priority { Amll, Ncm };
 
     struct Word {
         int start = 0;
@@ -28,6 +29,8 @@ namespace Lyrics {
         std::vector<Word> backgroundWords;
     };
 
+    Priority priority();
+    void setPriority(Priority value);
     void poll();
     void retry();
     void reload();
