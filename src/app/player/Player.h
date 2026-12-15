@@ -9,10 +9,12 @@
 namespace Player {
 
     enum class State { Idle, Loading, Playing, Paused };
-    enum class Mode { Order, Loop, Single, Shuffle };
+    enum class Mode { Order, Loop, Single, Shuffle, Heart, Roam };
+    enum class Taste { Default, Familiar, Explore };
     enum class Quality { Standard, Higher, Exhigh, Lossless, Hires, Jyeffect, Sky, Jymaster };
 
-    constexpr int MODE_COUNT = 4;
+    constexpr int MODE_COUNT = 6;
+    constexpr int TASTE_COUNT = 3;
     constexpr int QUALITY_COUNT = 8;
 
     void start();
@@ -60,7 +62,12 @@ namespace Player {
 
     Mode mode();
     void setMode(Mode value);
+    Mode nextMode();
     const char* modeName(Mode value);
+    void roam();
+    void dislike();
+    Taste taste();
+    void setTaste(Taste value);
 
     Quality quality();
     void setQuality(Quality value);

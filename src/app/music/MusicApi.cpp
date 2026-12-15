@@ -1,5 +1,4 @@
 #include "app/music/MusicApi.h"
-#include "app/music/Account.h"
 #include "app/system/Store.h"
 
 #include <optional>
@@ -84,7 +83,7 @@ namespace MusicApi {
         if (!instance || !tasks || !work) {
             return;
         }
-        auto id = Account::restoring() ? 0 : generation;
+        auto id = generation;
         tasks->run(
                 [target = instance, id, work = std::move(work)](std::stop_token stop) -> AsyncTasks::Continuation {
                     RequestScope scope(id);

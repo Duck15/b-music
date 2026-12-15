@@ -84,6 +84,8 @@ namespace PlayerBar {
                 case Player::Mode::Order: return SvgIcon::Shape::ListOrdered;
                 case Player::Mode::Single: return SvgIcon::Shape::RepeatOne;
                 case Player::Mode::Shuffle: return SvgIcon::Shape::Shuffle;
+                case Player::Mode::Heart: return SvgIcon::Shape::HeartPulse;
+                case Player::Mode::Roam: return SvgIcon::Shape::Orbit;
                 default: return SvgIcon::Shape::Repeat;
             }
         }
@@ -334,6 +336,12 @@ namespace PlayerBar {
                     Library::like(song.id, !liked, song.name);
                 }
             }
+            float dislikeX = heartX - HEART_BOX - HEART_GAP;
+            if (Player::mode() == Player::Mode::Roam && dislikeX - HIT * 0.5f >= start &&
+                MusicRows::shapeButton("player#dislike", (int) SvgIcon::Shape::ThumbsDown, "不喜欢这首", dislikeX, cy,
+                                       ICON_SIZE, UiTheme::textMuted(), UiTheme::textPrimary(), blocked)) {
+                Player::dislike();
+            }
         }
 
         int dockState = -1;
@@ -459,7 +467,7 @@ namespace PlayerBar {
         Player::Mode mode = Player::mode();
         if (MusicRows::shapeButton(scope + "#mode", (int) modeShape(mode), Player::modeName(mode), cx - STEP * 2.0f, cy,
                                    ICON_SIZE, rest, hover, blocked)) {
-            Player::setMode((Player::Mode) (((int) mode + 1) % Player::MODE_COUNT));
+            Player::setMode(Player::nextMode());
         }
         if (MusicRows::shapeButton(scope + "#previous", (int) SvgIcon::Shape::Previous, "上一首", cx - STEP, cy,
                                    ICON_SIZE, rest, hover, blocked)) {

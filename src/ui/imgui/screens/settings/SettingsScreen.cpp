@@ -269,6 +269,17 @@ namespace SettingsScreen {
             toggle(
                     "settings#sounds", [] { return Appearance::uiSounds(); },
                     [](bool on) { Appearance::setUiSounds(on); }, y, blocked);
+            y += Page::ROW_H;
+
+            Page::label("漫游偏好", y);
+            select("settings#roamTaste",
+                   ModeBinding::mapped<Player::Taste>(
+                           "settings#roamTaste", [] { return Player::taste(); },
+                           [](Player::Taste value) { Player::setTaste(value); },
+                           {{Player::Taste::Default, "默认"},
+                            {Player::Taste::Familiar, "熟悉的歌"},
+                            {Player::Taste::Explore, "没听过的歌"}}),
+                   y, blocked);
         }
 
         void lyricsRows(float y, bool blocked) {
@@ -553,7 +564,7 @@ namespace SettingsScreen {
                     cardPage("settings#look", Appearance::traySupported() ? 9 : 8, covered, lookRows);
                     break;
                 case SECTION_ABOUT: cardPage("settings#about", 3, covered, aboutRows); break;
-                default: cardPage("settings#playback", 5, covered, playbackRows); break;
+                default: cardPage("settings#playback", 6, covered, playbackRows); break;
             }
         }
 

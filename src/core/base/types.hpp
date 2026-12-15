@@ -170,7 +170,6 @@ struct MusicDetail {
   int fee = 0;
   int sp = 0;
   std::string play_level;
-  std::string download_level;
 
   [[nodiscard]] std::string format_alias() const {
     return aliases.empty() ? std::string{} : "(" + aliases.front() + ")";

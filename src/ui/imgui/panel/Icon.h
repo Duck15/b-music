@@ -66,6 +66,7 @@ namespace Icon {
     constexpr int UPLOAD = 0xe19e;
     constexpr int USER = 0xe19f;
     constexpr int USERS = 0xe1a4;
+    constexpr int ORBIT = 0xe3e7;
     constexpr int VIDEO = 0xe1a5;
     constexpr int VOLUME = 0xe1ab;
     constexpr int VOLUME_LOW = 0xe1aa;

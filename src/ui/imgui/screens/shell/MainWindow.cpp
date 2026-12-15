@@ -127,6 +127,7 @@ namespace MainWindow {
             PAGE_SETTINGS,
             PAGE_LOCAL
         };
+        constexpr int ACTION_ROAM = -2;
         constexpr int PLAYLIST_PAGES = 10000;
         constexpr int DETAIL_PAGES = 1000000;
         constexpr size_t HISTORY_LIMIT = 64;
@@ -160,6 +161,7 @@ namespace MainWindow {
         const std::vector<Item> DISCOVER = {
                 {"nav#recommend", Icon::HOME, "推荐", PAGE_RECOMMEND, ""},
                 {"nav#follow", Icon::USERS, "关注", PAGE_FOLLOW, ""},
+                {"nav#roam", Icon::ORBIT, "漫游", ACTION_ROAM, ""},
         };
         const std::vector<Item> MINE = {
                 {"nav#liked", Icon::HEART, "我喜欢的音乐", PAGE_LIKED, ""},
@@ -453,7 +455,7 @@ namespace MainWindow {
 
         void navItem(const Item& item, float y, float w, bool blocked) {
             NavItemWidget widget(item.id, Ui::glyph(item.glyph), item.label);
-            widget.selected(pages.page == item.page).bounds(ITEM_X, y, w, ITEM_H);
+            widget.selected(item.page >= 0 && pages.page == item.page).bounds(ITEM_X, y, w, ITEM_H);
             if (!item.cover.empty()) {
                 float k = UiRender::uiScale * UiRender::pixelScale();
                 int pixels = std::max(1, (int) std::lround(COVER_SIZE * k));
@@ -465,7 +467,11 @@ namespace MainWindow {
             widget.block(blocked);
             widget.paint();
             if (widget.pressed) {
-                navigate(item.page);
+                if (item.page == ACTION_ROAM) {
+                    Player::roam();
+                } else {
+                    navigate(item.page);
+                }
             }
             bool listPage = item.page == PAGE_LIKED || (item.page >= PLAYLIST_PAGES && item.page < DETAIL_PAGES);
             if (listPage && !blocked && NewUi::rightClick && NewUi::hit(ITEM_X, y, w, ITEM_H)) {

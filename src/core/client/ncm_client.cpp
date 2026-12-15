@@ -845,8 +845,18 @@ Result<PlayUrlInfo> CloudMusicClient::resolve_playable_url(
   return unblocked;
 }
 
-Result<std::vector<MusicDetail>> CloudMusicClient::get_personal_fm() {
-  const auto opts = make_endpoint_options("/api/v1/radio/get", "{}",
+Result<std::vector<MusicDetail>>
+CloudMusicClient::get_personal_fm(const std::string &mode,
+                                  const std::string &sub_mode) {
+  nlohmann::json data = nlohmann::json::object();
+  if (!mode.empty()) {
+    data["mode"] = mode;
+    data["limit"] = 3;
+    if (!sub_mode.empty()) {
+      data["subMode"] = sub_mode;
+    }
+  }
+  const auto opts = make_endpoint_options("/api/v1/radio/get", data.dump(),
                                           EncryptionMode::Weapi, false);
   BMN_TRY_ASSIGN(const auto resp, http_.api_request(opts));
   BMN_TRY_ASSIGN(const auto doc, parse_response_json(resp, "get_personal_fm"));
@@ -1367,6 +1377,38 @@ CloudMusicClient::get_doki_playlist(const PlaylistDetail &playlist,
     }
   }
   return out;
+}
+
+Result<std::vector<MusicDetail>>
+CloudMusicClient::get_intelligence_songs(std::int64_t playlist_id,
+                                         std::int64_t song_id) {
+  nlohmann::json data;
+  data["playlistId"] = std::to_string(playlist_id);
+  data["songId"] = std::to_string(song_id);
+  data["type"] = "fromPlayOne";
+  data["startMusicId"] = std::to_string(song_id);
+  data["count"] = "1";
+
+  const auto opts = make_endpoint_options("/api/playmode/intelligence/list",
+                                          data.dump(), default_crypto_, true);
+  BMN_TRY_ASSIGN(const auto resp, http_.api_request(opts));
+  BMN_TRY_ASSIGN(const auto doc,
+                 parse_response_json(resp, "get_intelligence_songs"));
+
+  const int code = j_int(doc, "code", -1);
+  if (code != 200 || !doc.contains("data") || !doc["data"].is_array()) {
+    return make_error(Errc::ApiError,
+                      j_str(doc, "message", "Intelligence list error"),
+                      resp.body, code);
+  }
+  std::vector<MusicDetail> songs;
+  for (const auto &item : doc["data"]) {
+    if (item.is_object() && item.contains("songInfo") &&
+        item["songInfo"].is_object()) {
+      songs.push_back(parse_music_detail(item["songInfo"]));
+    }
+  }
+  return songs;
 }
 
 Result<AlbumDetailResult>

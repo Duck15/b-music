@@ -16,6 +16,7 @@ namespace Library {
     const std::vector<Playlist>& subscribed();
     std::int64_t liked();
     bool likes(std::int64_t song);
+    std::int64_t sample();
     void like(std::int64_t song, bool on, const std::string& name = std::string());
     bool owns(std::int64_t playlist);
     bool subscribes(std::int64_t playlist);

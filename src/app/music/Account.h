@@ -7,7 +7,7 @@
 
 namespace Account {
 
-    enum class Membership { Unknown, Free, Vip, Svip };
+    enum class Membership { Unknown, Free, Package, Vip, Svip };
 
     struct Profile {
         std::int64_t userId = 0;

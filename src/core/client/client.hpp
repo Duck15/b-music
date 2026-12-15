@@ -161,7 +161,9 @@ public:
                        AudioLevel level = AudioLevel::Exhigh,
                        bool allow_unblock_fallback = true);
 
-  Result<std::vector<MusicDetail>> get_personal_fm();
+  Result<std::vector<MusicDetail>>
+  get_personal_fm(const std::string &mode = "",
+                  const std::string &sub_mode = "");
   Result<bool> fm_trash(std::int64_t song_id, int time_sec = 0);
 
   Result<ToplistResult> get_toplists();
@@ -204,6 +206,8 @@ public:
                                                std::int64_t start_song_id);
   Result<DokiPlaylistResult> get_doki_playlist(const PlaylistDetail &playlist,
                                                std::int64_t start_song_id);
+  Result<std::vector<MusicDetail>>
+  get_intelligence_songs(std::int64_t playlist_id, std::int64_t song_id);
 
   Result<AlbumDetailResult> get_album_detail(std::int64_t album_id);
   Result<AlbumDynamicResult> get_album_dynamic(std::int64_t album_id);

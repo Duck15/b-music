@@ -34,7 +34,11 @@ namespace Account {
             if (!info.associator.expire_time) {
                 return Membership::Unknown;
             }
-            return *info.associator.expire_time > info.now ? Membership::Vip : Membership::Free;
+            if (*info.associator.expire_time > info.now) {
+                return Membership::Vip;
+            }
+            bool package = info.music_package.expire_time && *info.music_package.expire_time > info.now;
+            return package ? Membership::Package : Membership::Free;
         }
 
         void loadProfile(const b_music_base_ncm::LoginProfile& login) {

@@ -55,6 +55,10 @@ namespace Library {
         return likedId;
     }
 
+    std::int64_t sample() {
+        return likedSongs.empty() ? 0 : *likedSongs.begin();
+    }
+
     void refresh() {
         std::int64_t uid = Account::profile().userId;
         if (uid <= 0) {
