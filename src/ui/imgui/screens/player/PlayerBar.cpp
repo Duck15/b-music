@@ -15,7 +15,7 @@
 #include "ui/imgui/screens/shell/Page.h"
 #include "ui/imgui/screens/shell/SvgIcon.h"
 
-#include "ui/imgui/menu/MenuItems.h"
+#include "ui/imgui/menu/MenuItem.h"
 #include "ui/imgui/panel/NewUi.h"
 #include "ui/imgui/panel/UiCommon.h"
 #include "ui/imgui/panel/UiCursor.h"
@@ -25,6 +25,7 @@
 #include "ui/imgui/panel/UiState.h"
 #include "ui/imgui/panel/UiTheme.h"
 #include "ui/imgui/panel/UiWidgets.h"
+#include "ui/imgui/theme/ThemeStyle.h"
 
 #include <algorithm>
 #include <cmath>
@@ -156,13 +157,40 @@ namespace PlayerBar {
             }
         }
 
+        struct QualityItem final : MenuItem {
+            Player::Quality value;
+
+            explicit QualityItem(Player::Quality value) : MenuItem(Player::qualityName(value), 0), value(value) {}
+
+            bool itemEnabled() override {
+                return Player::canPlayQuality(value);
+            }
+
+            int itemGlyph() override {
+                return itemEnabled() && Player::quality() == value ? Icon::CHECK : 0;
+            }
+
+            bool itemIcon(float cx, float cy, uint32_t tint) override {
+                if (itemEnabled()) {
+                    return !ThemeStyle::icons();
+                }
+                SvgIcon::draw(SvgIcon::Shape::Lock, cx, cy, 14.0f, tint);
+                return true;
+            }
+
+            void itemRun() override {
+                if (itemEnabled()) {
+                    NewUi::closeMenu();
+                    Player::setQuality(value);
+                }
+            }
+        };
+
         void qualityMenu(float right, float bottom) {
+            Player::requestQuality();
             MenuItems items;
             for (int i = 0; i < Player::QUALITY_COUNT; i++) {
-                Player::Quality value = (Player::Quality) i;
-                items.push_back(ActionMenuItem::make(Player::qualityName(value), 0, [value] {
-                                    Player::setQuality(value);
-                                })->checkedIf([value] { return Player::quality() == value; }));
+                items.push_back(std::make_shared<QualityItem>((Player::Quality) i));
             }
             NewUi::openMenuAbove(QUALITY_MENU, items, right, bottom, 150.0f);
         }

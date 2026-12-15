@@ -1,9 +1,11 @@
 #include "ui/imgui/screens/settings/SettingsScreen.h"
+#include "app/music/Account.h"
 #include "app/music/Downloads.h"
 #include "app/music/Lyrics.h"
 #include "app/player/Player.h"
 #include "app/system/AppInfo.h"
 #include "app/system/Config.h"
+#include "app/system/Json.h"
 #include "app/system/Paths.h"
 #include "app/system/Platform.h"
 #include "app/system/ProxyHttp.h"
@@ -24,6 +26,7 @@
 #include "ui/imgui/screens/shell/FileDialog.h"
 #include "ui/imgui/screens/shell/MainWindow.h"
 #include "ui/imgui/screens/shell/Page.h"
+#include "ui/imgui/screens/shell/SvgIcon.h"
 #include "ui/imgui/screens/theme/ThemeRuntime.h"
 #include "ui/imgui/value/Bind.h"
 #include "ui/imgui/widget/NavItemWidget.h"
@@ -79,11 +82,13 @@ namespace SettingsScreen {
             return Page::right() - mainX();
         }
 
-        void select(const std::string& id, const std::shared_ptr<Choice>& choice, float rowY, bool blocked,
+        bool select(const std::string& id, const std::shared_ptr<Choice>& choice, float rowY, bool blocked,
                     float width = SELECT_W) {
             SelectWidget widget(id, choice);
             widget.bounds(Page::controlRight() - width, rowY + Page::FIELD_Y, width, FIELD_H).block(blocked);
+            bool showing = widget.showing();
             widget.paint();
+            return !showing && widget.showing();
         }
 
         void toggle(const std::string& id, std::function<bool()> read, std::function<void(bool)> write, float rowY,
@@ -131,12 +136,93 @@ namespace SettingsScreen {
             Config::save();
         }
 
-        std::vector<std::pair<int, std::string>> qualities() {
-            std::vector<std::pair<int, std::string>> out;
-            for (int i = 0; i < Player::QUALITY_COUNT; i++) {
-                out.emplace_back(i, Player::qualityName((Player::Quality) i));
+        struct QualityChoice final : Choice {
+            bool download;
+
+            explicit QualityChoice(bool download)
+                : Choice(download ? "settings#downloadQuality" : "settings#quality"), download(download) {}
+
+            const char* name(int value) const {
+                return value == -1 ? "跟随播放音质" : Player::qualityName((Player::Quality) value);
             }
-            return out;
+
+            std::vector<std::string> options() override {
+                std::vector<std::string> out;
+                for (int i = download ? -1 : 0; i < Player::QUALITY_COUNT; i++) {
+                    out.emplace_back(name(i));
+                }
+                return out;
+            }
+
+            int index(const std::string& option) const {
+                for (int i = download ? -1 : 0; i < Player::QUALITY_COUNT; i++) {
+                    if (option == name(i)) {
+                        return i;
+                    }
+                }
+                return Player::QUALITY_COUNT;
+            }
+
+            std::string label() override {
+                if (!download) {
+                    return Player::qualityName(Player::quality());
+                }
+                int value = Json::integer(Config::data(), "downloadQuality", -1);
+                return name(value >= 0 && value < Player::QUALITY_COUNT ? value : -1);
+            }
+
+            bool optionEnabled(const std::string& option) override {
+                int value = index(option);
+                if (value == Player::QUALITY_COUNT) {
+                    return false;
+                }
+                if (value == -1) {
+                    return true;
+                }
+                return Player::canSetQuality((Player::Quality) value);
+            }
+
+            bool selected(const std::string& option) override {
+                return option == label() && optionEnabled(option);
+            }
+
+            uint32_t optionColor(const std::string& option, bool selected) override {
+                return optionEnabled(option) ? Choice::optionColor(option, selected) : UiTheme::textFaint();
+            }
+
+            bool optionMark(const std::string&) override {
+                return true;
+            }
+
+            void paintOptionMark(const std::string& option, float x, float y, float size) override {
+                float cx = x + size * 0.5f;
+                float cy = y + size * 0.5f;
+                if (!optionEnabled(option)) {
+                    SvgIcon::draw(SvgIcon::Shape::Lock, cx, cy, size, UiTheme::textFaint());
+                } else if (selected(option)) {
+                    UiWidgets::check(cx, cy, UiTheme::textPrimary());
+                }
+            }
+
+            void choose(const std::string& option) override {
+                if (!optionEnabled(option)) {
+                    return;
+                }
+                int value = index(option);
+                if (download) {
+                    Config::data()["downloadQuality"] = value;
+                    Config::save();
+                } else {
+                    Player::setQuality((Player::Quality) value);
+                }
+            }
+        };
+
+        void qualitySelect(bool download, float y, bool blocked) {
+            auto choice = std::make_shared<QualityChoice>(download);
+            if (select(choice->owner, choice, y, blocked)) {
+                Account::refreshMembership();
+            }
         }
 
         void cardPage(const std::string& id, int rows, bool covered, const std::function<void(float, bool)>& paint) {
@@ -152,11 +238,7 @@ namespace SettingsScreen {
 
         void playbackRows(float y, bool blocked) {
             Page::label("播放音质", y);
-            select("settings#quality",
-                   ModeBinding::mapped<int>(
-                           "settings#quality", [] { return (int) Player::quality(); },
-                           [](int value) { Player::setQuality((Player::Quality) value); }, qualities()),
-                   y, blocked);
+            qualitySelect(false, y, blocked);
             y += Page::ROW_H;
 
             Page::label("音乐淡入淡出", y);
@@ -328,19 +410,7 @@ namespace SettingsScreen {
             y += Page::ROW_H;
 
             Page::label("下载音质", y);
-            std::vector<std::pair<int, std::string>> options = {{-1, "跟随播放音质"}};
-            for (const auto& option : qualities()) {
-                options.push_back(option);
-            }
-            select("settings#downloadQuality",
-                   ModeBinding::mapped<int>(
-                           "settings#downloadQuality", [] { return Config::data().value("downloadQuality", -1); },
-                           [](int value) {
-                               Config::data()["downloadQuality"] = value;
-                               Config::save();
-                           },
-                           std::move(options)),
-                   y, blocked);
+            qualitySelect(true, y, blocked);
             y += Page::ROW_H;
 
             Page::label("音乐命名格式", y);

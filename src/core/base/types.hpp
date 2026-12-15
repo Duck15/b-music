@@ -169,6 +169,8 @@ struct MusicDetail {
   bool no_copyright = false;
   int fee = 0;
   int sp = 0;
+  std::string play_level;
+  std::string download_level;
 
   [[nodiscard]] std::string format_alias() const {
     return aliases.empty() ? std::string{} : "(" + aliases.front() + ")";
@@ -327,7 +329,7 @@ struct PersonalizedPlaylistResult {
 struct VipPackageInfo {
   int vip_code = 0;
   int vip_level = 0;
-  std::int64_t expire_time = 0;
+  std::optional<std::int64_t> expire_time;
   bool is_sign = false;
 };
 

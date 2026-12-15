@@ -40,6 +40,11 @@ public:
         return false;
     }
 
+    virtual bool optionEnabled(const std::string& option) {
+        (void) option;
+        return true;
+    }
+
     virtual void choose(const std::string& option) {
         (void) option;
     }
