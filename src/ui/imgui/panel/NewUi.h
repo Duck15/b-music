@@ -35,6 +35,7 @@ namespace NewUi {
     extern bool rightClick;
     extern bool middleClick;
     extern std::string draggingSlider;
+    extern std::string draggingPicker;
     extern std::string sliderEditing;
     extern bool focusFieldLive;
     extern float focusFieldX;
@@ -209,6 +210,7 @@ namespace NewUi {
         bool clickArmed = false;
         float armX = 0, armY = 0, armW = 0, armH = 0;
         std::string draggingSlider;
+        std::string draggingPicker;
         std::string scrollDragOwner;
         std::string tooltipText;
         float tooltipX = 0, tooltipY = 0;

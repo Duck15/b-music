@@ -14,6 +14,18 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <unordered_map>
+
+namespace {
+    struct PickerHsb {
+        uint32_t rgb = 0;
+        float h = 0.0f;
+        float s = 0.0f;
+        float v = 0.0f;
+    };
+
+    std::unordered_map<std::string, PickerHsb> pickerHsbCache;
+}
 
 ColorPickerWidget::ColorPickerWidget(std::shared_ptr<ColorValue> color, bool square, bool accepts)
     : Widget(color->owner),
@@ -25,10 +37,31 @@ bool ColorPickerWidget::modeMenuShown() const {
     return id == NewUi::pickerModeOwner || UiState::getOrDefault("pickerMode#open" + id, 0.0f) > 0.002f;
 }
 
-bool ColorPickerWidget::dragging(float areaX, float areaY, float areaW, float areaH, float menuX, float menuY,
-                                 float menuW, float menuH) const {
-    return accepts && NewUi::hit(areaX, areaY, areaW, areaH) && NewUi::mouseDown &&
-            !NewUi::insideRect(modeMenuShown(), menuX, menuY, menuW, menuH);
+bool ColorPickerWidget::dragging(const char* part, float areaX, float areaY, float areaW, float areaH, float menuX,
+                                 float menuY, float menuW, float menuH, bool extraHit) const {
+    std::string key = id + "#" + part;
+    if (NewUi::draggingPicker == key) {
+        if (!accepts || !NewUi::mouseDown) {
+            NewUi::draggingPicker.clear();
+            return false;
+        }
+        return true;
+    }
+    if (!NewUi::draggingPicker.empty()) {
+        return false;
+    }
+    bool hitArea = NewUi::hit(areaX, areaY, areaW, areaH) || extraHit;
+    bool blockedByMenu = NewUi::insideRect(modeMenuShown(), menuX, menuY, menuW, menuH);
+    if (accepts && NewUi::pendingClick && !NewUi::clickConsumed && hitArea && !blockedByMenu) {
+        NewUi::clickConsumed = true;
+        NewUi::draggingPicker = key;
+        if (id == NewUi::pickerModeOwner) {
+            NewUi::pickerModeOwner.clear();
+            NewUi::pickerModeMenu.closeChild();
+        }
+        return true;
+    }
+    return false;
 }
 
 void ColorPickerWidget::wheel(float areaX, float areaY, float areaW, float areaH, const std::string& channel) {
@@ -46,63 +79,120 @@ void ColorPickerWidget::paint() {
     float menuY = y + h - 13 - 24 - menuH - 6;
     bool menuShown = modeMenuShown();
     uint32_t argb = color->get();
+    uint32_t rgb = argb & 0xFFFFFFu;
     int alpha = color->opaque ? 0xFF : (argb >> 24) & 0xFF;
     float hsb[3];
     Ui::rgbToHsb((argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF, hsb);
+    auto cached = pickerHsbCache.find(id);
+    if (cached != pickerHsbCache.end() && cached->second.rgb == rgb) {
+        if (hsb[1] <= 0.0f) {
+            hsb[0] = cached->second.h;
+        } else if (hsb[0] == 0.0f && cached->second.h > 0.999f) {
+            hsb[0] = cached->second.h;
+        }
+        if (hsb[2] <= 0.0f) {
+            hsb[1] = cached->second.s;
+        }
+    } else {
+        if (cached != pickerHsbCache.end() && hsb[1] <= 0.0f) {
+            hsb[0] = cached->second.h;
+        }
+        if (cached != pickerHsbCache.end() && hsb[2] <= 0.0f) {
+            hsb[1] = cached->second.s;
+        }
+        pickerHsbCache[id] = {rgb, hsb[0], hsb[1], hsb[2]};
+    }
 
     float fieldX = x + 13;
     float fieldY = y + 13;
     float fieldW = w - 26;
     float barH = 9;
     if (color->hueOnly) {
-        UiRender::hueField(fieldX, fieldY, fieldW, barH, barH * 0.5f);
-        if (accepts && NewUi::hit(fieldX, fieldY - 3, fieldW, barH + 6) && NewUi::mouseDown) {
+        if (dragging("hue", fieldX - 5.0f, fieldY - 4.0f, fieldW + 10.0f, barH + 8.0f, 0.0f, 0.0f, 0.0f, 0.0f)) {
             float hue = UiRender::saturate((NewUi::mouseX - fieldX) / fieldW);
-            color->set(((uint32_t) alpha << 24) |
-                       (Ui::hsbToRgb(hue, std::max(0.35f, hsb[1]), std::max(0.35f, hsb[2])) & 0xFFFFFFu));
+            float sat = std::max(0.35f, hsb[1]);
+            float bri = std::max(0.35f, hsb[2]);
+            uint32_t nextRgb = Ui::hsbToRgb(hue, sat, bri) & 0xFFFFFFu;
+            uint32_t nextArgb = ((uint32_t) alpha << 24) | nextRgb;
+            if (nextArgb != argb) {
+                color->set(nextArgb);
+                argb = nextArgb;
+                rgb = nextRgb;
+            }
+            hsb[0] = hue;
+            hsb[1] = sat;
+            hsb[2] = bri;
+            pickerHsbCache[id] = {rgb, hsb[0], hsb[1], hsb[2]};
             NewUi::clickConsumed = true;
         }
-        wheel(fieldX, fieldY - 3, fieldW, barH + 6, "hue");
+        UiRender::hueField(fieldX, fieldY, fieldW, barH, barH * 0.5f);
+        wheel(fieldX - 5.0f, fieldY - 4.0f, fieldW + 10.0f, barH + 8.0f, "hue");
         NewUi::pickerHandle(fieldX + fieldW * hsb[0], fieldY + barH * 0.5f,
                             0xFF000000u | (Ui::hsbToRgb(hsb[0], 1.0f, 1.0f) & 0xFFFFFFu));
         return;
     }
     float fieldH = square ? fieldW : 176;
-    UiRender::svField(fieldX, fieldY, fieldW, fieldH, 7.0f, hsb[0]);
-    UiRender::outline(fieldX, fieldY, fieldW, fieldH, 7.0f, UiTheme::border(UiTheme::outlineSoft()));
-    if (dragging(fieldX, fieldY, fieldW, fieldH, menuX, menuY, menuW, menuH)) {
+    float hueY = fieldY + fieldH + 12;
+    float alphaY = hueY + barH + 12;
+    float footY = (color->opaque ? hueY : alphaY) + barH + 14;
+
+    float cursorX = fieldX + fieldW * hsb[1];
+    float cursorY = fieldY + fieldH * (1.0f - hsb[2]);
+    bool cursorHit = NewUi::draggingPicker.empty() && NewUi::hit(cursorX - 7.0f, cursorY - 7.0f, 14.0f, 14.0f);
+    if (dragging("sv", fieldX, fieldY, fieldW, fieldH, menuX, menuY, menuW, menuH, cursorHit)) {
         float sat = UiRender::saturate((NewUi::mouseX - fieldX) / fieldW);
         float bri = 1.0f - UiRender::saturate((NewUi::mouseY - fieldY) / fieldH);
-        color->set(((uint32_t) alpha << 24) | (Ui::hsbToRgb(hsb[0], sat, bri) & 0xFFFFFFu));
+        uint32_t nextRgb = Ui::hsbToRgb(hsb[0], sat, bri) & 0xFFFFFFu;
+        uint32_t nextArgb = ((uint32_t) alpha << 24) | nextRgb;
+        if (nextArgb != argb) {
+            color->set(nextArgb);
+            argb = nextArgb;
+            rgb = nextRgb;
+        }
+        hsb[1] = sat;
+        hsb[2] = bri;
+        pickerHsbCache[id] = {rgb, hsb[0], hsb[1], hsb[2]};
         NewUi::clickConsumed = true;
     }
+    if (dragging("hue", fieldX - 5.0f, hueY - 4.0f, fieldW + 10.0f, barH + 8.0f, menuX, menuY, menuW, menuH)) {
+        float hue = UiRender::saturate((NewUi::mouseX - fieldX) / fieldW);
+        uint32_t nextRgb = Ui::hsbToRgb(hue, hsb[1], hsb[2]) & 0xFFFFFFu;
+        uint32_t nextArgb = ((uint32_t) alpha << 24) | nextRgb;
+        if (nextArgb != argb) {
+            color->set(nextArgb);
+            argb = nextArgb;
+            rgb = nextRgb;
+        }
+        hsb[0] = hue;
+        pickerHsbCache[id] = {rgb, hsb[0], hsb[1], hsb[2]};
+        NewUi::clickConsumed = true;
+    }
+    if (!color->opaque &&
+        dragging("alpha", fieldX - 5.0f, alphaY - 4.0f, fieldW + 10.0f, barH + 8.0f, menuX, menuY, menuW, menuH)) {
+        int picked = Ui::round(UiRender::saturate((NewUi::mouseX - fieldX) / fieldW) * 255);
+        uint32_t nextArgb = ((uint32_t) picked << 24) | rgb;
+        if (nextArgb != argb) {
+            color->set(nextArgb);
+            argb = nextArgb;
+        }
+        alpha = picked;
+        NewUi::clickConsumed = true;
+    }
+
+    UiRender::svField(fieldX, fieldY, fieldW, fieldH, 7.0f, hsb[0]);
+    UiRender::outline(fieldX, fieldY, fieldW, fieldH, 7.0f, UiTheme::border(UiTheme::outlineSoft()));
     wheel(fieldX, fieldY, fieldW, fieldH, "bri");
     NewUi::pickerCursor(fieldX + fieldW * hsb[1], fieldY + fieldH * (1.0f - hsb[2]), argb);
 
-    float hueY = fieldY + fieldH + 12;
     UiRender::hueField(fieldX, hueY, fieldW, barH, barH * 0.5f);
-    if (dragging(fieldX, hueY, fieldW, barH + 6, menuX, menuY, menuW, menuH)) {
-        float hue = UiRender::saturate((NewUi::mouseX - fieldX) / fieldW);
-        color->set(((uint32_t) alpha << 24) |
-                   (Ui::hsbToRgb(hue, std::max(0.0001f, hsb[1]), std::max(0.0001f, hsb[2])) & 0xFFFFFFu));
-        NewUi::clickConsumed = true;
-    }
-    wheel(fieldX, hueY, fieldW, barH + 6, "hue");
+    wheel(fieldX - 5.0f, hueY - 4.0f, fieldW + 10.0f, barH + 8.0f, "hue");
     NewUi::pickerHandle(fieldX + fieldW * hsb[0], hueY + barH * 0.5f,
                         0xFF000000u | (Ui::hsbToRgb(hsb[0], 1.0f, 1.0f) & 0xFFFFFFu));
 
-    float footY = hueY + barH + 14;
     if (!color->opaque) {
-        float alphaY = hueY + barH + 12;
         UiRender::alphaField(fieldX, alphaY, fieldW, barH, barH * 0.5f, hsb[0], hsb[1], hsb[2]);
-        if (dragging(fieldX, alphaY, fieldW, barH + 6, menuX, menuY, menuW, menuH)) {
-            int picked = Ui::round(UiRender::saturate((NewUi::mouseX - fieldX) / fieldW) * 255);
-            color->set(((uint32_t) picked << 24) | (argb & 0xFFFFFFu));
-            NewUi::clickConsumed = true;
-        }
-        wheel(fieldX, alphaY, fieldW, barH + 6, "alpha");
+        wheel(fieldX - 5.0f, alphaY - 4.0f, fieldW + 10.0f, barH + 8.0f, "alpha");
         NewUi::pickerHandle(fieldX + fieldW * (alpha / 255.0f), alphaY + barH * 0.5f, argb | 0xFF000000u);
-        footY = alphaY + barH + 14;
     }
     UiRender::textY(Ui::glyph(Icon::CHEVRON_DOWN), fieldX + 2, footY, 24, UiTheme::textMuted(), UiFont::ICON,
                     UiWidgets::TEXT_SMALL);

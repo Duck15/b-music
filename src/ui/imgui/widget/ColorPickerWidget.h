@@ -14,8 +14,8 @@ public:
 
     ColorPickerWidget(std::shared_ptr<ColorValue> color, bool square, bool accepts);
     bool modeMenuShown() const;
-    bool dragging(float areaX, float areaY, float areaW, float areaH, float menuX, float menuY, float menuW,
-                  float menuH) const;
+    bool dragging(const char* part, float areaX, float areaY, float areaW, float areaH, float menuX, float menuY,
+                  float menuW, float menuH, bool extraHit = false) const;
     void wheel(float areaX, float areaY, float areaW, float areaH, const std::string& channel);
     void paint() override;
     void paintHex(uint32_t argb, float boxX, float footY, float boxW, bool menuShown);
