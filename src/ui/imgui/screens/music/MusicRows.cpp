@@ -196,7 +196,7 @@ namespace MusicRows {
         return row;
     }
 
-    void cover(const std::string& url, float x, float y, float size, float radius, int glyph) {
+    CoverBox cover(const std::string& url, float x, float y, float size, float radius, int glyph) {
         float k = UiRender::uiScale * UiRender::pixelScale();
         int pixels = std::max(1, (int) std::lround(size * k));
         uint32_t texture = url.empty() ? 0 : Covers::texture(url, pixels);
@@ -207,10 +207,11 @@ namespace MusicRows {
         if (texture == 0) {
             UiRender::roundRect(x, y, size, size, radius, UiTheme::surfaceRaised());
             UiWidgets::icon(Ui::glyph(glyph), x + size * 0.5f, y + size * 0.5f, UiTheme::textFaint(), size * 0.3f);
-            return;
+            return {x, y, size};
         }
         float shown = (float) pixels / k;
         UiRender::roundTexture(texture, x, y, shown, shown, radius, 0.0f, 0u, shown, shown);
+        return {x, y, shown};
     }
 
     uint32_t coverTint(const std::string& url, float size) {

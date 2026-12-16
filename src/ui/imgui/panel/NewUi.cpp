@@ -67,6 +67,7 @@ namespace NewUi {
     bool rightClick;
     bool middleClick;
     std::string draggingSlider;
+    std::string draggingPicker;
     std::string sliderEditing;
     bool focusFieldLive = false;
     bool escapePending = false;
@@ -302,6 +303,9 @@ namespace NewUi {
         mouseX = io.MousePos.x / UiRender::unit() / UiRender::uiScale;
         mouseY = io.MousePos.y / UiRender::unit() / UiRender::uiScale;
         pollInput();
+        if (!mouseDown && !draggingPicker.empty()) {
+            draggingPicker.clear();
+        }
         frameCounter++;
         caretTimer += UiRender::deltaTime();
         docHoverNext.clear();
@@ -343,6 +347,7 @@ namespace NewUi {
             clickConsumed = true;
         } else if (rightClick && outside) {
             UiOverlays::closeAll();
+            draggingPicker.clear();
         }
         if (pendingClick && !overlayBlocks(mouseX, mouseY) && !UiOverlays::blocks(mouseX, mouseY)) {
             int clicked = windowAt(mouseX, mouseY);
@@ -388,6 +393,7 @@ namespace NewUi {
         s.armW = armW;
         s.armH = armH;
         s.draggingSlider = draggingSlider;
+        s.draggingPicker = draggingPicker;
         s.scrollDragOwner = scrollDragOwner;
         s.tooltipText = tooltipText;
         s.tooltipX = tooltipX;
@@ -430,6 +436,7 @@ namespace NewUi {
         armW = s.armW;
         armH = s.armH;
         draggingSlider = s.draggingSlider;
+        draggingPicker = s.draggingPicker;
         scrollDragOwner = s.scrollDragOwner;
         tooltipText = s.tooltipText;
         tooltipX = s.tooltipX;
@@ -540,6 +547,9 @@ namespace NewUi {
     }
 
     bool hit(float x, float y, float w, float h) {
+        if (!draggingPicker.empty()) {
+            return false;
+        }
         if (!rawHit(x, y, w, h)) {
             return false;
         }
@@ -677,6 +687,7 @@ namespace NewUi {
             hooks.onCloseAllOverlays();
         }
         UiOverlays::closeAll();
+        draggingPicker.clear();
         bindingKey = nullptr;
         recordingShortcut = nullptr;
         cancelColorEdit();
@@ -1814,6 +1825,7 @@ namespace NewUi {
 
     void openPicker(const std::shared_ptr<ColorValue>& color, float x, float y) {
         bool same = color->owner == pickerOwner;
+        draggingPicker.clear();
         cancelColorEdit();
         if (same) {
             UiOverlays::close(UiOverlays::picker);
@@ -1883,6 +1895,7 @@ namespace NewUi {
     void colorPickerLayer() {
         if (!pickerOwner.empty() && (pickerColor == nullptr || !pickerColor->available())) {
             pickerOwner.clear();
+            draggingPicker.clear();
         }
         float open = UiState::motionFrom("picker#open", !pickerOwner.empty() ? 1.0f : 0.0f, 12.0f, 0.0f);
         if (open < 0.002f || pickerOwner.empty()) {
@@ -2499,6 +2512,7 @@ namespace NewUi {
                 pendingRelease = true;
                 mouseDown = false;
                 draggingSlider.clear();
+                draggingPicker.clear();
                 scrollDragOwner.clear();
             }
         } else if (button == 1 && action == 1) {

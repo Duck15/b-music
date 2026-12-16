@@ -80,6 +80,7 @@ bool SubOverlay::isOpen() {
 }
 
 void SubOverlay::release() {
+    NewUi::draggingPicker.clear();
     NewUi::subInlinePicker.clear();
     NewUi::subOwner.clear();
     NewUi::subParent.clear();
@@ -145,6 +146,7 @@ bool PickerOverlay::isOpen() {
 }
 
 void PickerOverlay::release() {
+    NewUi::draggingPicker.clear();
     if (!NewUi::pickerOwner.empty() && NewUi::pickerOwner == NewUi::pickerModeOwner) {
         NewUi::pickerModeOwner.clear();
     }

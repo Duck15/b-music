@@ -48,6 +48,12 @@ namespace MusicRows {
         std::function<void(float x, float y)> remove;
     };
 
+    struct CoverBox {
+        float x = 0.0f;
+        float y = 0.0f;
+        float size = 0.0f;
+    };
+
     std::string clock(std::int64_t ms);
     std::string amount(std::int64_t value);
     std::string day(std::int64_t ms);
@@ -57,7 +63,7 @@ namespace MusicRows {
     Row songRow(const MusicSearch::Song& song);
     Row songRow(const MusicSearch::Song& song, std::int64_t source);
 
-    void cover(const std::string& url, float x, float y, float size, float radius, int glyph);
+    CoverBox cover(const std::string& url, float x, float y, float size, float radius, int glyph);
     void prefetch(const std::string& url);
     uint32_t coverTint(const std::string& url, float size);
     float marked(const std::string& text, const std::string& highlight, float x, float y, float h, float room,

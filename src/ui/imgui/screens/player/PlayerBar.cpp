@@ -198,7 +198,8 @@ namespace PlayerBar {
         }
 
         void left(const MusicSearch::Song& song, float x, float cy, float limit, bool blocked) {
-            MusicRows::cover(song.cover, x, cy - COVER * 0.5f, COVER, COVER_RADIUS, Icon::MUSIC);
+            MusicRows::CoverBox box =
+                    MusicRows::cover(song.cover, x, cy - COVER * 0.5f, COVER, COVER_RADIUS, Icon::MUSIC);
             float textX = x + COVER + 12.0f;
             float room = std::max(0.0f, limit - textX);
             float trialW = 0.0f;
@@ -233,9 +234,9 @@ namespace PlayerBar {
             bool hovered = !blocked && !overArtists && NewUi::hit(hitX, hitY, hitW, COVER);
             float lit = UiState::motion("player#expand", hovered ? 1.0f : 0.0f, 16.0f);
             if (lit > 0.01f) {
-                UiRender::roundRect(x, hitY, COVER, COVER, COVER_RADIUS,
+                UiRender::roundRect(box.x, box.y, box.size, box.size, COVER_RADIUS,
                                     UiRender::color(0, 0, 0, Ui::round(110.0f * lit)));
-                SvgIcon::draw(SvgIcon::Shape::ChevronUp, x + COVER * 0.5f, cy, 20.0f,
+                SvgIcon::draw(SvgIcon::Shape::ChevronUp, box.x + box.size * 0.5f, box.y + box.size * 0.5f, 20.0f,
                               UiRender::color(255, 255, 255, Ui::round(255.0f * lit)));
             }
             if (hovered) {
