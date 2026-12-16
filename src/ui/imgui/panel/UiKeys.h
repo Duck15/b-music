@@ -15,6 +15,9 @@ namespace UiKeys {
 
     bool modifierKey(int key);
     int combo(int key, bool ctrl, bool shift, bool alt);
+    bool namedKey(int key);
     std::string comboKeyName(int key);
+    const char* ctrlName();
     std::string comboLabel(int combo);
+    int comboOf(const std::string& label);
 }

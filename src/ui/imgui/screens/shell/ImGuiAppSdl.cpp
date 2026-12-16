@@ -2,6 +2,7 @@
 #include "ui/imgui/screens/lyrics/LyricFonts.h"
 #include "ui/imgui/screens/shell/Appearance.h"
 #include "ui/imgui/screens/shell/Covers.h"
+#include "ui/imgui/screens/shell/Hotkeys.h"
 #include "ui/imgui/screens/shell/Logo.h"
 #include "ui/imgui/screens/shell/SvgIcon.h"
 #include "ui/imgui/screens/shell/MainWindow.h"
@@ -191,6 +192,7 @@ namespace ImGuiApp {
         MainWindow::init();
         Services::start();
         window.imguiContext = ImGui::GetCurrentContext();
+        uint32_t iconAccent = 0;
         bool shown = false;
         auto lastInput = std::chrono::steady_clock::now();
         auto lastCompact = std::chrono::steady_clock::now();
@@ -248,9 +250,17 @@ namespace ImGuiApp {
             UiGL::Clear(UGL_COLOR_BUFFER_BIT);
             ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
             window.swap();
+            uint32_t accent = UiTheme::accent() | 0xFF000000u;
+            if (accent != iconAccent && (iconAccent == 0 || !NewUi::mouseDown)) {
+                iconAccent = accent;
+                window.setIcon(Logo::pixels(ICON_SIZE), ICON_SIZE);
+            }
             if (!shown) {
                 shown = true;
                 window.show(startMaximized);
+            }
+            if (Hotkeys::takeWindowRequest()) {
+                MainWindow::minimizeRequested = true;
             }
             if (MainWindow::minimizeRequested) {
                 MainWindow::minimizeRequested = false;

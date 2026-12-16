@@ -25,6 +25,7 @@ namespace Icon {
     constexpr int HOME = 0xe0f5;
     constexpr int IMAGE = 0xe0f6;
     constexpr int INFO = 0xe0f9;
+    constexpr int KEYBOARD = 0xe284;
     constexpr int LAYERS = 0xe529;
     constexpr int LIST_MUSIC = 0xe2e0;
     constexpr int LIST_ORDERED = 0xe1d1;
@@ -34,6 +35,7 @@ namespace Icon {
     constexpr int MESSAGE = 0xe116;
     constexpr int MIC = 0xe118;
     constexpr int MINUS = 0xe11c;
+    constexpr int MONITOR = 0xe11d;
     constexpr int MUSIC = 0xe122;
     constexpr int MUTE = 0xe1ac;
     constexpr int NEXT = 0xe160;

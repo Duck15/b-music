@@ -45,6 +45,9 @@ namespace MainWindow {
     void showArtist(std::int64_t id);
     void showUser(std::int64_t id);
     void showRecord(std::int64_t id);
+    void togglePlayback();
+    void pausePlayback();
+    void skip(bool forward);
     bool canGoBack();
     void goBack();
     Rect panel();

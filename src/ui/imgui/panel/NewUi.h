@@ -89,6 +89,8 @@ namespace NewUi {
     extern std::string hoveredColorChannel;
     extern std::shared_ptr<KeyValue> bindingKey;
     extern std::shared_ptr<ShortcutValue> recordingShortcut;
+    extern long long recordingSeen;
+    extern long long recordedFrame;
     extern std::string textEditing;
     extern std::shared_ptr<TextValue> textEditValue;
     extern std::string scrollDragOwner;
@@ -336,6 +338,7 @@ namespace NewUi {
     float wheel();
     bool takeEscape();
     void pollInput();
+    bool capturingShortcut();
     float limitX();
     float limitY();
 }

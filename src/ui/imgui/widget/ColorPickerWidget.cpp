@@ -85,14 +85,9 @@ void ColorPickerWidget::paint() {
     Ui::rgbToHsb((argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF, hsb);
     auto cached = pickerHsbCache.find(id);
     if (cached != pickerHsbCache.end() && cached->second.rgb == rgb) {
-        if (hsb[1] <= 0.0f) {
-            hsb[0] = cached->second.h;
-        } else if (hsb[0] == 0.0f && cached->second.h > 0.999f) {
-            hsb[0] = cached->second.h;
-        }
-        if (hsb[2] <= 0.0f) {
-            hsb[1] = cached->second.s;
-        }
+        hsb[0] = cached->second.h;
+        hsb[1] = cached->second.s;
+        hsb[2] = cached->second.v;
     } else {
         if (cached != pickerHsbCache.end() && hsb[1] <= 0.0f) {
             hsb[0] = cached->second.h;

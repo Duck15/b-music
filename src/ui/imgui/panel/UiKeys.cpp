@@ -71,7 +71,15 @@ namespace UiKeys {
         if (key >= ImGuiKey_0 && key <= ImGuiKey_9) {
             return std::string(1, (char) ('0' + (key - ImGuiKey_0)));
         }
+        if (key >= ImGuiKey_Keypad0 && key <= ImGuiKey_Keypad9) {
+            return "Num " + std::to_string(key - ImGuiKey_Keypad0);
+        }
         switch (key) {
+            case ImGuiKey_KeypadDecimal: return "Num .";
+            case ImGuiKey_KeypadDivide: return "Num /";
+            case ImGuiKey_KeypadMultiply: return "Num *";
+            case ImGuiKey_KeypadSubtract: return "Num -";
+            case ImGuiKey_KeypadAdd: return "Num +";
             case ImGuiKey_Slash: return "/";
             case ImGuiKey_Backslash: return "\\";
             case ImGuiKey_Comma: return ",";
@@ -88,20 +96,49 @@ namespace UiKeys {
         return "Key " + std::to_string(key);
     }
 
+    bool namedKey(int key) {
+        return key > 0 && comboKeyName(key).rfind("Key ", 0) != 0;
+    }
+
+    const char* ctrlName() {
+#ifdef __APPLE__
+        return "Cmd";
+#else
+        return "Ctrl";
+#endif
+    }
+
     std::string comboLabel(int combo) {
         if (combo == 0) {
             return "";
         }
         std::string text;
         if ((combo & (1 << 16)) != 0) {
-            text += "Ctrl-";
+            text += std::string(ctrlName()) + " + ";
         }
         if ((combo & (1 << 18)) != 0) {
-            text += "Alt-";
+            text += "Alt + ";
         }
         if ((combo & (1 << 17)) != 0) {
-            text += "Shift-";
+            text += "Shift + ";
         }
         return text + comboKeyName(combo & 0xFFFF);
+    }
+
+    int comboOf(const std::string& label) {
+        for (int key = ImGuiKey_NamedKey_BEGIN; key < ImGuiKey_NamedKey_END; key++) {
+            std::string name = comboKeyName(key);
+            if (label.size() < name.size() || !namedKey(key) ||
+                label.compare(label.size() - name.size(), name.size(), name) != 0) {
+                continue;
+            }
+            for (int mods = 0; mods < 8; mods++) {
+                int candidate = key | (mods << 16);
+                if (comboLabel(candidate) == label) {
+                    return candidate;
+                }
+            }
+        }
+        return 0;
     }
 }

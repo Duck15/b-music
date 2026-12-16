@@ -4,6 +4,7 @@
 #include "ui/imgui/gl/UiGL.h"
 #include "ui/imgui/panel/UiImages.h"
 #include "ui/imgui/panel/UiRender.h"
+#include "ui/imgui/panel/UiTheme.h"
 
 #include <algorithm>
 #include <cmath>
@@ -12,6 +13,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <utility>
+#include <vector>
 
 #define NANOSVG_IMPLEMENTATION
 #include "nanosvg.h"
@@ -21,6 +24,9 @@
 namespace Logo {
 
     namespace {
+        constexpr unsigned int MID = 0x6366F1u;
+        constexpr unsigned int DARK = 0x3730A3u;
+        constexpr unsigned int LIGHT = 0xA5B4FCu;
         constexpr size_t CACHE_SIZE = 8;
 
         struct Clip {
@@ -32,6 +38,7 @@ namespace Logo {
 
         struct Entry {
             int pixels = 0;
+            uint32_t accent = 0;
             uint32_t texture = 0;
         };
 
@@ -151,7 +158,20 @@ namespace Logo {
             }
         }
 
-        std::vector<unsigned char> rasterize(int pixels) {
+        uint32_t swapRedBlue(uint32_t color) {
+            return (color & 0xFF00FF00u) | (color & 0xFFu) << 16 | (color >> 16 & 0xFFu);
+        }
+
+        void recolor(NSVGpaint& paint, uint32_t mid, uint32_t dark, uint32_t light) {
+            if (paint.type != NSVG_PAINT_COLOR) {
+                return;
+            }
+            uint32_t rgb = swapRedBlue(paint.color) & 0x00FFFFFFu;
+            uint32_t target = rgb == MID ? mid : rgb == DARK ? dark : rgb == LIGHT ? light : rgb;
+            paint.color = (paint.color & 0xFF000000u) | (swapRedBlue(target) & 0x00FFFFFFu);
+        }
+
+        std::vector<unsigned char> paintLayers(int pixels) {
             float scale = (float) pixels / image->width;
             size_t bytes = (size_t) pixels * pixels * 4;
             std::vector<unsigned char> rgba(bytes, 0);
@@ -176,16 +196,38 @@ namespace Logo {
             return rgba;
         }
 
-        uint32_t texture(int pixels) {
+        std::vector<unsigned char> rasterize(int pixels, uint32_t accent) {
+            uint32_t dark = UiRender::mix(accent, 0xFF000000u, 0.42f);
+            uint32_t light = UiRender::mix(accent, 0xFFFFFFFFu, 0.45f);
+            std::vector<std::pair<unsigned int, unsigned int>> originals;
+            for (NSVGshape* shape = image->shapes; shape != nullptr; shape = shape->next) {
+                originals.emplace_back(shape->fill.color, shape->stroke.color);
+                recolor(shape->fill, accent, dark, light);
+                recolor(shape->stroke, accent, dark, light);
+            }
+            std::vector<unsigned char> rgba = paintLayers(pixels);
+            size_t index = 0;
+            for (NSVGshape* shape = image->shapes; shape != nullptr; shape = shape->next, index++) {
+                if (shape->fill.type == NSVG_PAINT_COLOR) {
+                    shape->fill.color = originals[index].first;
+                }
+                if (shape->stroke.type == NSVG_PAINT_COLOR) {
+                    shape->stroke.color = originals[index].second;
+                }
+            }
+            return rgba;
+        }
+
+        uint32_t texture(int pixels, uint32_t accent) {
             for (size_t i = 0; i < cache.size(); i++) {
-                if (cache[i].pixels == pixels) {
+                if (cache[i].pixels == pixels && cache[i].accent == accent) {
                     Entry hit = cache[i];
                     cache.erase(cache.begin() + (long long) i);
                     cache.push_back(hit);
                     return hit.texture;
                 }
             }
-            std::vector<unsigned char> rgba = rasterize(pixels);
+            std::vector<unsigned char> rgba = rasterize(pixels, accent);
             uint32_t id = UiImages::upload(rgba.data(), pixels, pixels);
             if (id == 0) {
                 return 0;
@@ -195,7 +237,7 @@ namespace Logo {
                 UiGL::DeleteTextures(1, &old);
                 cache.erase(cache.begin());
             }
-            cache.push_back({pixels, id});
+            cache.push_back({pixels, accent, id});
             return id;
         }
     }
@@ -204,7 +246,7 @@ namespace Logo {
         if (size <= 0 || !load()) {
             return {};
         }
-        return rasterize(size);
+        return rasterize(size, UiTheme::accent() | 0xFF000000u);
     }
 
     void draw(float x, float y, float size, float alpha) {
@@ -214,7 +256,7 @@ namespace Logo {
         float step = UiRender::pixelScale();
         float k = UiRender::uiScale * step;
         int pixels = std::clamp((int) std::lround(size * k / step) * (int) step, (int) step, 1024);
-        uint32_t id = texture(pixels);
+        uint32_t id = texture(pixels, UiTheme::accent() | 0xFF000000u);
         if (id == 0) {
             return;
         }

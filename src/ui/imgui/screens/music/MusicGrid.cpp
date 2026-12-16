@@ -123,15 +123,19 @@ namespace MusicGrid {
             }
             float lit = UiState::motion(id + "#" + card.key + "#hover", hovered ? 1.0f : 0.0f, 18.0f);
             float radius = card.round ? w * 0.5f : RADIUS;
+            MusicRows::CoverBox box = {x, y, w};
+            float shadeH = coverH;
             if (card.paint && !wide) {
                 card.paint(x, y, w, radius);
             } else if (wide) {
                 wideCover(card.cover, x, y, w, coverH, card.glyph);
             } else {
-                MusicRows::cover(card.cover, x, y, w, radius, card.glyph);
+                box = MusicRows::cover(card.cover, x, y, w, radius, card.glyph);
+                shadeH = box.size;
             }
             if (lit > 0.001f) {
-                UiRender::roundRect(x, y, w, coverH, radius, UiRender::color(0, 0, 0, Ui::round(46 * lit)));
+                UiRender::roundRect(box.x, box.y, box.size, shadeH, radius,
+                                    UiRender::color(0, 0, 0, Ui::round(46 * lit)));
             }
             if (!card.badge.empty() && !card.round) {
                 badge(card.badge, x + w, y);

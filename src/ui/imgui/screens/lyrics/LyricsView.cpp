@@ -133,7 +133,6 @@ namespace LyricsView {
         float builtWidth = -1.0f;
         bool builtTranslation = true;
         unsigned builtFonts = 0;
-        int translationState = -1;
         int scrollIndex = -1;
         bool placed = false;
         float lineShift = 0.0f;
@@ -254,14 +253,10 @@ namespace LyricsView {
         }
 
         bool translationOn() {
-            if (translationState < 0) {
-                translationState = Config::data().value("lyricTranslation", true) ? 1 : 0;
-            }
-            return LyricsFeed::translation(translationState == 1);
+            return LyricsFeed::translation(Config::data().value("lyricTranslation", true));
         }
 
         void setTranslation(bool on) {
-            translationState = on ? 1 : 0;
             Config::data()["lyricTranslation"] = on;
             Config::save();
         }

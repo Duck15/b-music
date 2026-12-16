@@ -121,6 +121,8 @@ namespace NewUi {
     std::string hoveredColorChannel;
     std::shared_ptr<KeyValue> bindingKey;
     std::shared_ptr<ShortcutValue> recordingShortcut;
+    long long recordingSeen = 0;
+    long long recordedFrame = -1;
     std::string textEditing;
     std::shared_ptr<TextValue> textEditValue;
     std::string scrollDragOwner;
@@ -302,6 +304,9 @@ namespace NewUi {
         UiFont::ensureBaseFonts();
         mouseX = io.MousePos.x / UiRender::unit() / UiRender::uiScale;
         mouseY = io.MousePos.y / UiRender::unit() / UiRender::uiScale;
+        if (recordingShortcut != nullptr && frameCounter > recordingSeen + 1) {
+            recordingShortcut = nullptr;
+        }
         pollInput();
         if (!mouseDown && !draggingPicker.empty()) {
             draggingPicker.clear();
@@ -2156,6 +2161,10 @@ namespace NewUi {
         return ImGui::GetIO().KeyCtrl;
     }
 
+    bool capturingShortcut() {
+        return recordingShortcut != nullptr || recordedFrame == frameCounter;
+    }
+
     bool onKeyPress(int key, int action) {
         if (action == 0) {
             return false;
@@ -2167,6 +2176,7 @@ namespace NewUi {
             return true;
         }
         if (recordingShortcut != nullptr) {
+            recordedFrame = frameCounter + 1;
             if (UiKeys::modifierKey(key)) {
                 return true;
             }

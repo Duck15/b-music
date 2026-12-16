@@ -231,6 +231,19 @@ namespace Platform {
 #endif
     }
 
+    void openUrl(const std::string& url) {
+        if (!url.starts_with("https://") && !url.starts_with("http://")) {
+            return;
+        }
+#ifdef _WIN32
+        ShellExecuteA(nullptr, "open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+#elif defined(__APPLE__)
+        spawn("/usr/bin/open", url, nullptr);
+#else
+        spawn("xdg-open", url, nullptr);
+#endif
+    }
+
     void reveal(const std::filesystem::path& path) {
 #ifdef _WIN32
         HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);

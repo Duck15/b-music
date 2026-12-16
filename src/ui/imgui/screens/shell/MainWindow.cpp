@@ -30,6 +30,7 @@
 #include "ui/imgui/screens/shell/Appearance.h"
 #include "ui/imgui/screens/shell/Covers.h"
 #include "ui/imgui/screens/shell/FileDialog.h"
+#include "ui/imgui/screens/shell/Hotkeys.h"
 #include "ui/imgui/screens/shell/Logo.h"
 #include "ui/imgui/screens/shell/Page.h"
 #include "ui/imgui/screens/shell/SvgIcon.h"
@@ -401,7 +402,8 @@ namespace MainWindow {
 
         void searchShortcut() {
             ImGuiIO& io = ImGui::GetIO();
-            if (!io.KeyCtrl || io.KeyAlt || io.KeyShift || !ImGui::IsKeyPressed(ImGuiKey_F, false)) {
+            if (!io.KeyCtrl || io.KeyAlt || io.KeyShift || NewUi::capturingShortcut() ||
+                !ImGui::IsKeyPressed(ImGuiKey_F, false)) {
                 return;
             }
             if (Dialog::active() || NewUi::popupOpen) {
@@ -412,6 +414,10 @@ namespace MainWindow {
                 return;
             }
             SearchOverlay::toggle();
+        }
+
+        bool watching() {
+            return pages.page == PAGE_MV && !LyricsPage::isOpen();
         }
 
         std::int64_t playlistOf(int page);
@@ -1169,6 +1175,35 @@ namespace MainWindow {
         }
     }
 
+    void togglePlayback() {
+        if (watching()) {
+            MvPlayer::toggle();
+        } else if (Player::current() != nullptr) {
+            Player::toggle();
+        }
+    }
+
+    void pausePlayback() {
+        if (watching()) {
+            if (MvPlayer::state() == MvPlayer::State::Playing) {
+                MvPlayer::toggle();
+            }
+        } else if (Player::state() == Player::State::Playing || Player::state() == Player::State::Loading) {
+            Player::pause();
+        }
+    }
+
+    void skip(bool forward) {
+        if (watching() || Player::current() == nullptr) {
+            return;
+        }
+        if (forward) {
+            Player::next();
+        } else {
+            Player::previous();
+        }
+    }
+
     bool isDragArea(float x, float y) {
         if (NewUi::popupOpen || !UiOverlays::isEmpty()) {
             return false;
@@ -1224,13 +1259,12 @@ namespace MainWindow {
         if (lyric > 0.0f) {
             LyricsPage::draw();
         }
-        if (UiInput::focused.empty() && UiOverlays::isEmpty() && ImGui::IsKeyPressed(ImGuiKey_Space, false)) {
-            if (pages.page == PAGE_MV && !LyricsPage::isOpen()) {
-                MvPlayer::toggle();
-            } else if (Player::current() != nullptr) {
-                Player::toggle();
-            }
+        ImGuiIO& io = ImGui::GetIO();
+        if (UiInput::focused.empty() && UiOverlays::isEmpty() && !io.KeyCtrl && !io.KeyAlt &&
+            !NewUi::capturingShortcut() && ImGui::IsKeyPressed(ImGuiKey_Space, false)) {
+            togglePlayback();
         }
+        Hotkeys::frame();
         if (LyricsPage::isOpen()) {
             if (UiOverlays::isEmpty() && NewUi::takeEscape()) {
                 LyricsPage::close();

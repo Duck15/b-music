@@ -188,10 +188,23 @@ elseif (APPLE)
 else ()
     list(FILTER APP_SOURCES EXCLUDE REGEX "/src/app/system/SystemColorsWindows\\.cpp$")
 endif ()
+embed_files(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/generated/ChineseTable.cpp HEADER app/music/ChineseTable.h NAMESPACE ChineseTable FILES
+        data third_party/opencc/table.bin)
+list(APPEND APP_SOURCES ${CMAKE_CURRENT_BINARY_DIR}/generated/ChineseTable.cpp)
 add_library(app STATIC ${APP_SOURCES})
 target_include_directories(app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_include_directories(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb ${BMS_ZLIB_INCLUDE_DIRS})
 target_compile_definitions(app PUBLIC B_MUSIC_VERSION="${PROJECT_VERSION}")
+set(BMS_GIT_COMMIT "" CACHE STRING "Short git hash shown on the about page when the source has no .git")
+find_package(Git QUIET)
+add_custom_target(git_commit
+        COMMAND ${CMAKE_COMMAND} -DGIT=${GIT_EXECUTABLE} -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
+                -DCOMMIT=${BMS_GIT_COMMIT} -DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/generated/GitCommit.h
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/git_commit.cmake
+        BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/generated/GitCommit.h
+        VERBATIM)
+add_dependencies(app git_commit)
+target_include_directories(app PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_link_libraries(app PUBLIC core nlohmann_json::nlohmann_json ZLIB::ZLIB)
 target_link_libraries(app PUBLIC ffmpeg miniaudio PRIVATE ${BMS_CURL_TARGET})
 if (WIN32)

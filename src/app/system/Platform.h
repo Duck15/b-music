@@ -20,4 +20,5 @@ namespace Platform {
     std::string systemProxy();
     void reveal(const std::filesystem::path& path);
     void open(const std::filesystem::path& path);
+    void openUrl(const std::string& url);
 }

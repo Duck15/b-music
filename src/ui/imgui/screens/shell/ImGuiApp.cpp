@@ -5,6 +5,7 @@
 #include "ui/imgui/screens/shell/Appearance.h"
 #include "ui/imgui/screens/shell/BorderlessWindow.h"
 #include "ui/imgui/screens/shell/Covers.h"
+#include "ui/imgui/screens/shell/Hotkeys.h"
 #include "ui/imgui/screens/shell/Logo.h"
 #include "ui/imgui/screens/shell/SvgIcon.h"
 #include "ui/imgui/screens/shell/MainWindow.h"
@@ -76,15 +77,23 @@ namespace {
         return entry;
     }
 
-    void showTray(HWND hwnd) {
-        static HICON icon = (HICON) LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON,
-                                               GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0);
+    void showTray(HWND hwnd, HICON icon) {
         NOTIFYICONDATAW entry = trayEntry(hwnd);
         entry.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
         entry.uCallbackMessage = TRAY_MESSAGE;
-        entry.hIcon = icon != nullptr ? icon : LoadIconW(nullptr, MAKEINTRESOURCEW(32512));
+        entry.hIcon = icon != nullptr ? icon : LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1));
         lstrcpynW(entry.szTip, Text::widen(AppInfo::NAME).c_str(), ARRAYSIZE(entry.szTip));
         trayShown = Shell_NotifyIconW(NIM_ADD, &entry) != FALSE;
+    }
+
+    void recolorTray(HWND hwnd, HICON icon) {
+        if (!trayShown) {
+            return;
+        }
+        NOTIFYICONDATAW entry = trayEntry(hwnd);
+        entry.uFlags = NIF_ICON;
+        entry.hIcon = icon;
+        Shell_NotifyIconW(NIM_MODIFY, &entry);
     }
 
     void hideTray(HWND hwnd) {
@@ -95,6 +104,84 @@ namespace {
         Shell_NotifyIconW(NIM_DELETE, &entry);
         trayShown = false;
     }
+
+    HICON iconOf(int size) {
+        std::vector<unsigned char> rgba = Logo::pixels(size);
+        if (rgba.empty()) {
+            return nullptr;
+        }
+        BITMAPV5HEADER header = {};
+        header.bV5Size = sizeof(header);
+        header.bV5Width = size;
+        header.bV5Height = -size;
+        header.bV5Planes = 1;
+        header.bV5BitCount = 32;
+        header.bV5Compression = BI_BITFIELDS;
+        header.bV5RedMask = 0x00FF0000u;
+        header.bV5GreenMask = 0x0000FF00u;
+        header.bV5BlueMask = 0x000000FFu;
+        header.bV5AlphaMask = 0xFF000000u;
+        void* bits = nullptr;
+        HDC screen = GetDC(nullptr);
+        HBITMAP color = CreateDIBSection(screen, (BITMAPINFO*) &header, DIB_RGB_COLORS, &bits, nullptr, 0);
+        ReleaseDC(nullptr, screen);
+        if (color == nullptr || bits == nullptr) {
+            return nullptr;
+        }
+        auto* out = (unsigned char*) bits;
+        for (size_t i = 0; i < rgba.size(); i += 4) {
+            out[i] = rgba[i + 2];
+            out[i + 1] = rgba[i + 1];
+            out[i + 2] = rgba[i];
+            out[i + 3] = rgba[i + 3];
+        }
+        std::vector<unsigned char> zeros((size_t) ((size + 15) / 16) * 2 * size, 0);
+        HBITMAP mask = CreateBitmap(size, size, 1, 1, zeros.data());
+        ICONINFO info = {TRUE, 0, 0, mask, color};
+        HICON icon = CreateIconIndirect(&info);
+        DeleteObject(color);
+        DeleteObject(mask);
+        return icon;
+    }
+
+    struct WindowIcons {
+        uint32_t accent = 0;
+        HICON big = nullptr;
+        HICON compact = nullptr;
+
+        void follow(BorderlessWindow& window) {
+            uint32_t current = UiTheme::accent() | 0xFF000000u;
+            if (current == accent || (accent != 0 && NewUi::mouseDown)) {
+                return;
+            }
+            accent = current;
+            HICON nextBig = iconOf(GetSystemMetrics(SM_CXICON));
+            HICON nextCompact = iconOf(GetSystemMetrics(SM_CXSMICON));
+            if (nextBig == nullptr || nextCompact == nullptr) {
+                destroy(nextBig);
+                destroy(nextCompact);
+                return;
+            }
+            window.setIcons(nextBig, nextCompact);
+            recolorTray(window.hwnd, nextCompact);
+            release();
+            big = nextBig;
+            compact = nextCompact;
+        }
+
+        void release() {
+            destroy(big);
+            destroy(compact);
+            big = nullptr;
+            compact = nullptr;
+        }
+
+        static void destroy(HICON icon) {
+            if (icon != nullptr) {
+                DestroyIcon(icon);
+            }
+        }
+    };
 
     void reveal(HWND hwnd) {
         if (!IsWindowVisible(hwnd)) {
@@ -202,8 +289,8 @@ namespace {
     void idleUntil(std::chrono::steady_clock::time_point started, double frameMs) {
         double wait = frameMs - sinceMs(started);
         if (wait >= 1.0) {
-            MsgWaitForMultipleObjectsEx(0, nullptr, (DWORD) wait, QS_INPUT | QS_POSTMESSAGE | QS_SENDMESSAGE,
-                                        MWMO_INPUTAVAILABLE);
+            MsgWaitForMultipleObjectsEx(0, nullptr, (DWORD) wait,
+                                        QS_INPUT | QS_POSTMESSAGE | QS_SENDMESSAGE | QS_HOTKEY, MWMO_INPUTAVAILABLE);
         }
     }
 
@@ -344,6 +431,7 @@ namespace ImGuiApp {
         Services::start();
         window.imguiContext = ImGui::GetCurrentContext();
         DesktopLyrics::setHost(window.hwnd);
+        Hotkeys::setHost(window.hwnd);
         bool shown = false;
         bool windowLight = false;
         auto lastInput = std::chrono::steady_clock::now();
@@ -353,6 +441,8 @@ namespace ImGuiApp {
         int framesSinceRefresh = 0;
         bool sighted = true;
         auto lastSight = std::chrono::steady_clock::now();
+        WindowIcons icons;
+        icons.follow(window);
         UINT taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
         auto lastTray = std::chrono::steady_clock::now() - std::chrono::seconds(10);
         auto stowed = [&]() { return trayShown && Appearance::closeToTray(); };
@@ -380,7 +470,13 @@ namespace ImGuiApp {
                 result = 0;
                 return true;
             }
+            if (msg == WM_HOTKEY) {
+                Hotkeys::message((int) wParam);
+                result = 0;
+                return true;
+            }
             if (msg == WM_TIMER && wParam == TRAY_TIMER) {
+                Hotkeys::poll();
                 Services::poll();
                 result = 0;
                 return true;
@@ -452,6 +548,7 @@ namespace ImGuiApp {
             if (window.preparingResize()) {
                 return;
             }
+            icons.follow(window);
             if (!shown) {
                 shown = true;
                 window.show(startMaximized);
@@ -493,6 +590,7 @@ namespace ImGuiApp {
             }
             modalWidth = window.width;
             modalHeight = window.height;
+            Hotkeys::poll();
             frame();
             lastModal = std::chrono::steady_clock::now();
         };
@@ -501,6 +599,7 @@ namespace ImGuiApp {
                 storeWindow(window, scale);
             }
             hideTray(window.hwnd);
+            Hotkeys::setHost(nullptr);
             DestroyWindow(window.hwnd);
         };
 
@@ -518,6 +617,18 @@ namespace ImGuiApp {
 
         while (window.pumpMessages()) {
             auto started = std::chrono::steady_clock::now();
+            Hotkeys::poll();
+            if (Hotkeys::takeWindowRequest()) {
+                bool front =
+                        IsWindowVisible(window.hwnd) && !window.minimized() && GetForegroundWindow() == window.hwnd;
+                if (!front) {
+                    reveal(window.hwnd);
+                } else if (stowed()) {
+                    stow();
+                } else {
+                    window.minimize();
+                }
+            }
             if (Appearance::closeToTray() != trayShown) {
                 if (trayShown) {
                     hideTray(window.hwnd);
@@ -526,7 +637,7 @@ namespace ImGuiApp {
                     }
                 } else if (sinceMs(lastTray) >= TRAY_RETRY_MS) {
                     lastTray = started;
-                    showTray(window.hwnd);
+                    showTray(window.hwnd, icons.compact);
                 }
             }
             if (window.minimized() || (shown && !IsWindowVisible(window.hwnd))) {
@@ -618,6 +729,7 @@ namespace ImGuiApp {
         ImGui_ImplWin32_Shutdown();
         ImGui::DestroyContext();
         window.destroy();
+        icons.release();
         return 0;
     }
 }

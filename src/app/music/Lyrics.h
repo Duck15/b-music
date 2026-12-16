@@ -8,6 +8,7 @@ namespace Lyrics {
 
     enum class State { Idle, Loading, Ready, Missing, Instrumental, Failed };
     enum class Priority { Amll, Ncm };
+    enum class Script { Original, Simplified, Traditional };
 
     struct Word {
         int start = 0;
@@ -32,6 +33,8 @@ namespace Lyrics {
 
     Priority priority();
     void setPriority(Priority value);
+    Script script();
+    void setScript(Script value);
     void poll();
     void retry();
     void reload();

@@ -1,4 +1,5 @@
 #include "app/music/Lyrics.h"
+#include "app/music/ChineseText.h"
 #include "app/music/MusicApi.h"
 #include "app/music/TtmlLyrics.h"
 #include "app/system/ProxyHttp.h"
@@ -74,6 +75,8 @@ namespace Lyrics {
         unsigned clock = 0;
         unsigned revisionCount = 0;
         int priorityState = -1;
+        int scriptState = -1;
+        constexpr const char* SCRIPT_KEYS[] = {"original", "simplified", "traditional"};
         const std::vector<Line> none;
 
         std::string trim(const std::string& text) {
@@ -463,6 +466,90 @@ namespace Lyrics {
             line.duration = std::max(0, end - line.start);
         }
 
+        struct Mix {
+            size_t kana = 0;
+            size_t han = 0;
+        };
+
+        void weigh(const std::string& text, Mix& mix) {
+            for (size_t i = 0; i + 2 < text.size(); i++) {
+                unsigned char lead = (unsigned char) text[i];
+                unsigned char next = (unsigned char) text[i + 1];
+                unsigned char last = (unsigned char) text[i + 2];
+                if (lead == 0xE3 && next >= 0x81 && next <= 0x83) {
+                    bool mark = next == 0x83 && (last == 0xBB || last == 0xBC);
+                    mix.kana += mark ? 0 : 1;
+                } else if (lead >= 0xE4 && lead <= 0xE9) {
+                    mix.han++;
+                }
+            }
+        }
+
+        bool kana(const std::string& text) {
+            Mix mix;
+            weigh(text, mix);
+            return mix.kana > 0;
+        }
+
+        std::string rescript(const std::string& text, Script target) {
+            if (text.empty() || kana(text)) {
+                return text;
+            }
+            return target == Script::Traditional ? ChineseText::traditional(text) : ChineseText::simplified(text);
+        }
+
+        void rescript(std::vector<Word>& words, Script target) {
+            std::string joined;
+            for (const Word& word : words) {
+                joined += word.text;
+            }
+            std::string changed = rescript(joined, target);
+            if (changed == joined) {
+                return;
+            }
+            size_t at = 0;
+            for (size_t i = 0; i < words.size(); i++) {
+                size_t end = at;
+                for (size_t left = codepoints(words[i].text); left > 0 && end < changed.size(); left--) {
+                    end++;
+                    while (end < changed.size() && ((unsigned char) changed[end] & 0xC0) == 0x80) {
+                        end++;
+                    }
+                }
+                if (i + 1 == words.size()) {
+                    end = changed.size();
+                }
+                words[i].text = changed.substr(at, end - at);
+                at = end;
+            }
+        }
+
+        void rescript(Entry& entry) {
+            Script target = script();
+            if (target == Script::Original) {
+                return;
+            }
+            Mix mix;
+            for (const Line& line : entry.lines) {
+                if (!line.credit) {
+                    weigh(line.text, mix);
+                    weigh(line.background, mix);
+                }
+            }
+            bool japanese = mix.kana > 0 && mix.kana * 10 >= mix.kana + mix.han;
+            for (Line& line : entry.lines) {
+                line.translation = rescript(line.translation, target);
+                line.backgroundTranslation = rescript(line.backgroundTranslation, target);
+                if (japanese) {
+                    continue;
+                }
+                line.text = rescript(line.text, target);
+                line.background = rescript(line.background, target);
+                rescript(line.words, target);
+                rescript(line.backgroundWords, target);
+            }
+        }
+
         Entry convert(const std::vector<b_music_base_ncm::LyricLine>& source) {
             bool fix = Config::data().value("fixFuck", true);
             Entry entry;
@@ -543,6 +630,7 @@ namespace Lyrics {
             std::stable_sort(entry.lines.begin(), entry.lines.end(),
                              [](const Line& a, const Line& b) { return a.start < b.start; });
             entry.state = State::Ready;
+            rescript(entry);
             if (entry.synced) {
                 fillGaps(entry.lines);
                 separateCredits(entry.lines);
@@ -821,6 +909,27 @@ namespace Lyrics {
                 source->second.ttmlRetry = {};
                 fetchTtml(current);
             }
+        }
+    }
+
+    Script script() {
+        if (scriptState < 0) {
+            std::string saved = Json::text(Config::data(), "lyricScript", SCRIPT_KEYS[0]);
+            scriptState = saved == SCRIPT_KEYS[1] ? 1 : saved == SCRIPT_KEYS[2] ? 2 : 0;
+        }
+        return (Script) scriptState;
+    }
+
+    void setScript(Script value) {
+        if (script() == value) {
+            return;
+        }
+        scriptState = (int) value;
+        Config::data()["lyricScript"] = SCRIPT_KEYS[scriptState];
+        Config::save();
+        for (auto& [id, source] : sources) {
+            source.applied = Applied::None;
+            settle(id);
         }
     }
 
