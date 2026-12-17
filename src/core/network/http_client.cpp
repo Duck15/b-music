@@ -4,8 +4,10 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 
@@ -46,6 +48,31 @@ std::string trim_ascii(std::string_view sv) {
   }
   return std::string(sv.substr(start, end - start));
 }
+
+#if !defined(_WIN32) && !defined(__APPLE__)
+std::string find_ca() {
+  const char *env = std::getenv("CURL_CA_BUNDLE");
+  if (env == nullptr || *env == '\0') {
+    env = std::getenv("SSL_CERT_FILE");
+  }
+  if (env != nullptr && *env != '\0') {
+    return env;
+  }
+  constexpr std::array<const char *, 4> kCaFiles = {
+      "/etc/pki/tls/certs/ca-bundle.crt",
+      "/etc/ssl/certs/ca-certificates.crt",
+      "/etc/ssl/cert.pem",
+      "/etc/ssl/ca-bundle.pem",
+  };
+  for (const char *path : kCaFiles) {
+    std::error_code ec;
+    if (std::filesystem::is_regular_file(path, ec)) {
+      return path;
+    }
+  }
+  return {};
+}
+#endif
 
 std::size_t curl_write_cb(char *ptr, std::size_t size, std::size_t nmemb,
                           void *userdata) {
@@ -291,6 +318,12 @@ Result<HttpResponse> HttpClient::raw_request(
                    cfg.follow_redirects ? 1L : 0L);
   curl_easy_setopt(easy, CURLOPT_SSL_VERIFYPEER, cfg.verify_tls ? 1L : 0L);
   curl_easy_setopt(easy, CURLOPT_SSL_VERIFYHOST, cfg.verify_tls ? 2L : 0L);
+#if !defined(_WIN32) && !defined(__APPLE__)
+  const std::string ca = find_ca();
+  if (!ca.empty()) {
+    curl_easy_setopt(easy, CURLOPT_CAINFO, ca.c_str());
+  }
+#endif
   curl_easy_setopt(easy, CURLOPT_ACCEPT_ENCODING, "gzip, deflate");
 
   if (!cfg.proxy_url.empty()) {
