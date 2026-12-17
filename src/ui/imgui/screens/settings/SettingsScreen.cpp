@@ -240,9 +240,9 @@ namespace SettingsScreen {
             }
         };
 
-        void qualitySelect(bool download, float y, bool blocked) {
+        void qualitySelect(bool download, float y, bool blocked, float width) {
             auto choice = std::make_shared<QualityChoice>(download);
-            if (select(choice->owner, choice, y, blocked, download ? SELECT_W : DEVICE_W)) {
+            if (select(choice->owner, choice, y, blocked, width)) {
                 Account::refreshMembership();
             }
         }
@@ -277,7 +277,7 @@ namespace SettingsScreen {
 
         void outputRows(float y, bool blocked) {
             Page::label("播放音质", y);
-            qualitySelect(false, y, blocked);
+            qualitySelect(false, y, blocked, DEVICE_W);
             y += Page::ROW_H;
 
             Page::label("输出设备", y);
@@ -426,8 +426,12 @@ namespace SettingsScreen {
                    y, blocked);
         }
 
+        float afterLabel(const std::string& label) {
+            return mainX() + 16.0f + UiFont::width(label, UiFont::MEDIUM, UiWidgets::TEXT_CONTROL) + 10.0f;
+        }
+
         void note(const std::string& label, const std::string& text, float rowY, uint32_t color) {
-            float x = mainX() + 16.0f + UiFont::width(label, UiFont::MEDIUM, UiWidgets::TEXT_CONTROL) + 10.0f;
+            float x = afterLabel(label);
             float room = Page::controlRight() - 40.0f - x;
             UiRender::textY(UiFont::fitEnd(text, UiFont::MEDIUM, UiWidgets::TEXT_SMALL, room), x, rowY, Page::ROW_H,
                             color, UiFont::MEDIUM, UiWidgets::TEXT_SMALL);
@@ -513,7 +517,8 @@ namespace SettingsScreen {
         }
 
         void folderRows(float y, bool blocked) {
-            Page::label("下载位置", y);
+            const std::string label = "下载位置";
+            Page::label(label, y);
             auto folder = std::make_shared<TextBinding>(
                     "settings#folder", [] { return folderText(); },
                     [](const std::string& text) {
@@ -524,8 +529,9 @@ namespace SettingsScreen {
             folder->limit = 260;
             const std::string choose = "选择";
             float chooseW = Page::buttonWidth(choose, Icon::FOLDER_OPEN);
-            if (Page::button("settings#chooseFolder", choose, Page::controlRight() - chooseW, y + Page::FIELD_Y,
-                             chooseW, false, blocked, Icon::FOLDER_OPEN, FIELD_H)) {
+            float chooseX = Page::controlRight() - chooseW;
+            if (Page::button("settings#chooseFolder", choose, chooseX, y + Page::FIELD_Y, chooseW, false, blocked,
+                             Icon::FOLDER_OPEN, FIELD_H)) {
                 FileDialog::openFolder("选择下载位置", [](const std::vector<std::filesystem::path>& folders) {
                     std::u8string text = folders.front().u8string();
                     Config::data()["downloadFolder"] = std::string(text.begin(), text.end());
@@ -533,10 +539,12 @@ namespace SettingsScreen {
                 });
             }
             TextFieldWidget field(folder);
-            float fieldX = Page::controlRight() - chooseW - 8.0f - WIDE_FIELD;
-            field.box(fieldX, y + Page::FIELD_Y, WIDE_FIELD, FIELD_H)
+            float fieldRight = chooseX - 8.0f;
+            float fieldW = std::clamp(fieldRight - afterLabel(label), 0.0f, WIDE_FIELD);
+            float fieldX = fieldRight - fieldW;
+            field.box(fieldX, y + Page::FIELD_Y, fieldW, FIELD_H)
                     .radius(7.0f)
-                    .bounds(fieldX, y + Page::FIELD_Y, WIDE_FIELD, FIELD_H)
+                    .bounds(fieldX, y + Page::FIELD_Y, fieldW, FIELD_H)
                     .block(blocked);
             field.paint();
             y += Page::ROW_H;
@@ -555,11 +563,13 @@ namespace SettingsScreen {
         }
 
         void fileRows(float y, bool blocked) {
+            const std::string namingLabel = "音乐命名格式";
+            float width = std::clamp(Page::controlRight() - afterLabel(namingLabel), 0.0f, SELECT_W);
             Page::label("下载音质", y);
-            qualitySelect(true, y, blocked);
+            qualitySelect(true, y, blocked, width);
             y += Page::ROW_H;
 
-            Page::label("音乐命名格式", y);
+            Page::label(namingLabel, y);
             select("settings#downloadNaming",
                    ModeBinding::mapped<Downloads::Naming>(
                            "settings#downloadNaming", [] { return Downloads::naming(); },
@@ -567,7 +577,7 @@ namespace SettingsScreen {
                            {{Downloads::Naming::Title, "歌曲名"},
                             {Downloads::Naming::ArtistTitle, "歌手 - 歌曲名"},
                             {Downloads::Naming::TitleArtist, "歌曲名 - 歌手"}}),
-                   y, blocked);
+                   y, blocked, width);
             y += Page::ROW_H;
 
             Page::label("文件分类", y);
@@ -578,7 +588,7 @@ namespace SettingsScreen {
                            {{Downloads::Grouping::None, "关闭"},
                             {Downloads::Grouping::Artist, "按歌手分"},
                             {Downloads::Grouping::ArtistAlbum, "按歌手和专辑分"}}),
-                   y, blocked);
+                   y, blocked, width);
         }
 
         void styleRows(float y, bool blocked) {
