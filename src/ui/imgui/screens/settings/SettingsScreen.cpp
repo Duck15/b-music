@@ -201,7 +201,7 @@ namespace SettingsScreen {
                 if (value == -1) {
                     return true;
                 }
-                return Player::canSetQuality((Player::Quality) value);
+                return Player::canSetQuality((Player::Quality) value, download);
             }
 
             bool selected(const std::string& option) override {
@@ -243,7 +243,7 @@ namespace SettingsScreen {
         void qualitySelect(bool download, float y, bool blocked, float width) {
             auto choice = std::make_shared<QualityChoice>(download);
             if (select(choice->owner, choice, y, blocked, width)) {
-                Account::refreshMembership();
+                Account::refreshQualityRights();
             }
         }
 

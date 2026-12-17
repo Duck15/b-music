@@ -183,7 +183,7 @@ namespace PlayerBar {
             explicit QualityItem(Player::Quality value) : MenuItem(Player::qualityName(value), 0), value(value) {}
 
             bool itemEnabled() override {
-                return Player::canPlayQuality(value);
+                return Player::canSetQuality(value);
             }
 
             int itemGlyph() override {
@@ -207,7 +207,7 @@ namespace PlayerBar {
         };
 
         void qualityMenu(float right, float bottom) {
-            Player::requestQuality();
+            Account::refreshQualityRights();
             MenuItems items;
             for (int i = 0; i < Player::QUALITY_COUNT; i++) {
                 items.push_back(std::make_shared<QualityItem>((Player::Quality) i));
