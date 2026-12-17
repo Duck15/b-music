@@ -309,6 +309,16 @@ namespace SettingsScreen {
             toggle(
                     "settings#automix", [] { return Player::automix(); }, [](bool on) { Player::setAutomix(on); }, y,
                     blocked);
+            y += Page::ROW_H;
+
+            Page::label("上一曲默认行为", y);
+            select("settings#previousAction",
+                   ModeBinding::mapped<Player::PreviousAction>(
+                           "settings#previousAction", [] { return Player::previousAction(); },
+                           [](Player::PreviousAction value) { Player::setPreviousAction(value); },
+                           {{Player::PreviousAction::Restart, "回到这一曲开头"},
+                            {Player::PreviousAction::Previous, "直接播放上一曲"}}),
+                   y, blocked, DEVICE_W);
         }
 
         void sourceRows(float y, bool blocked) {
@@ -823,7 +833,7 @@ namespace SettingsScreen {
                 default:
                     groupPage("settings#playback", covered,
                               {{"音质和设备", 2, outputRows},
-                               {"效果", 3, effectRows},
+                               {"效果", 4, effectRows},
                                {"音源", 1, sourceRows},
                                {"漫游", 1, roamRows}});
                     break;
