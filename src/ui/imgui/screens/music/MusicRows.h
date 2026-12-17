@@ -17,6 +17,18 @@ namespace MusicRows {
     constexpr float ROW_H = 56.0f;
     constexpr float LYRIC_ROW_H = 76.0f;
     constexpr float GLYPH_HIT = 24.0f;
+    constexpr float LOCATE_SIZE = 38.0f;
+    constexpr float LOCATE_MARGIN = 16.0f;
+
+    struct Locate {
+        std::string id;
+        float x = 0.0f;
+        float y = 0.0f;
+        float size = LOCATE_SIZE;
+        bool visible = false;
+        bool busy = false;
+        bool hovered = false;
+    };
 
     struct Row {
         std::string key;
@@ -93,4 +105,12 @@ namespace MusicRows {
     bool linked(const std::vector<std::int64_t>& ids);
     void songs(const std::string& id, const std::vector<MusicSearch::Song>& tracks, float x, float y, float w,
                float top, float bottom, bool blocked);
+    bool isPlaying(const MusicSearch::Song& song, bool local = false);
+    int playingIndex(const std::vector<MusicSearch::Song>& tracks, bool local = false);
+    void flashPlaying();
+    float playingFlash();
+    Locate prepareLocate(const std::string& id, float right, float bottom, bool visible, bool busy = false,
+                         bool blocked = false);
+    bool drawLocate(const Locate& button, bool blocked = false);
+    float locateTarget(float listOffset, int index, float rowH, float viewH, float maxScroll);
 }

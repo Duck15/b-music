@@ -273,6 +273,17 @@ namespace DownloadsPage {
                 UiRender::roundRect(x, y, w, ROW_H, Page::CARD_RADIUS, UiTheme::overlay(Ui::round(14 * lit)),
                                     Page::rowCorners(index, count));
             }
+            const MusicSearch::Song* playing = Player::current();
+            bool active = task.state == State::Done && playing != nullptr &&
+                    ((task.song.id > 0 && playing->id == task.song.id) ||
+                     (!task.path.empty() && playing->file == task.path));
+            if (active) {
+                float flash = MusicRows::playingFlash();
+                if (flash > 0.001f) {
+                    UiRender::roundRect(x, y, w, ROW_H, Page::CARD_RADIUS, UiTheme::accentSoft(Ui::round(44 * flash)),
+                                        Page::rowCorners(index, count));
+                }
+            }
             MusicRows::cover(task.song.cover, x + PAD, y + (ROW_H - COVER) * 0.5f, COVER, 8.0f, Icon::MUSIC);
             float buttonX = right;
             for (size_t i = 0; i < buttons.size(); i++) {
@@ -298,7 +309,8 @@ namespace DownloadsPage {
             float statusX = buttonX - 16.0f - statusW;
             float room = std::max(40.0f, statusX - 16.0f - textX);
             UiRender::textLine(UiFont::fitEnd(task.song.name, UiFont::MEDIUM, UiWidgets::TEXT_BODY, room), textX,
-                               y + 12.0f, 20.0f, UiTheme::textPrimary(), UiFont::MEDIUM, UiWidgets::TEXT_BODY);
+                               y + 12.0f, 20.0f, active ? UiTheme::accentText() : UiTheme::textPrimary(),
+                               UiFont::MEDIUM, UiWidgets::TEXT_BODY);
             UiRender::textLine(UiFont::fitEnd(task.song.artists, UiFont::MEDIUM, UiWidgets::TEXT_SMALL, room), textX,
                                y + 33.0f, 18.0f, UiTheme::textMuted(), UiFont::MEDIUM, UiWidgets::TEXT_SMALL);
             std::string status;
@@ -455,8 +467,26 @@ namespace DownloadsPage {
             return;
         }
         float contentH = (float) items.size() * ROW_H + 8.0f;
+        int playingRow = -1;
+        const MusicSearch::Song* playing = Player::current();
+        if (playing != nullptr) {
+            for (size_t i = 0; i < items.size(); i++) {
+                const Task& task = *items[i];
+                if (task.state == State::Done &&
+                    ((task.song.id > 0 && playing->id == task.song.id) ||
+                     (!task.path.empty() && playing->file == task.path))) {
+                    playingRow = (int) i;
+                    break;
+                }
+            }
+        }
+        float viewH = std::max(0.0f, listBottom - listTop);
+        float maxScroll = std::max(0.0f, contentH - viewH);
+        bool canLocate = playingRow >= 0 && maxScroll > 1.0f;
         Page::Scroll scroll("downloads#list", listTop, listBottom, contentH, left, width);
         bool blocked = scroll.begin();
+        MusicRows::Locate locate =
+                MusicRows::prepareLocate("downloads#locate", right, listBottom, canLocate, false, Page::occluded());
         float y = listTop - scroll.offset;
         int count = (int) items.size();
         Page::listCard(left, y, width, ROW_H, count);
@@ -468,8 +498,12 @@ namespace DownloadsPage {
             if (rowY + ROW_H < listTop || rowY > listBottom) {
                 continue;
             }
-            row(task, finished, index, left, rowY, width, i, count, blocked);
+            row(task, finished, index, left, rowY, width, i, count, blocked || locate.hovered);
         }
         scroll.end();
+        if (MusicRows::drawLocate(locate, Page::occluded())) {
+            Page::scrollTo("downloads#list", MusicRows::locateTarget(0.0f, playingRow, ROW_H, viewH, maxScroll));
+            MusicRows::flashPlaying();
+        }
     }
 }

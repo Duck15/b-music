@@ -21,6 +21,7 @@
 #include "ui/imgui/panel/UiState.h"
 #include "ui/imgui/panel/UiTheme.h"
 #include "ui/imgui/panel/UiWidgets.h"
+#include "ui/imgui/theme/ThemePaintSpec.h"
 
 #include "imgui.h"
 
@@ -49,10 +50,20 @@ namespace MusicRows {
         constexpr float PAD = 12.0f;
         constexpr float SNAP_BIAS = 0.01f;
         constexpr double DOUBLE_CLICK = 0.35;
+        constexpr double FLASH_HOLD = 0.35;
+        constexpr double FLASH_FADE = 0.65;
 
         std::string lastKey;
         double lastClick = -10.0;
         bool doubleClick = false;
+        double flashAt = -10.0;
+
+        bool inLocateCircle(const Locate& b) {
+            float r = b.size * 0.5f;
+            float dx = NewUi::mouseX - (b.x + r);
+            float dy = NewUi::mouseY - (b.y + r);
+            return dx * dx + dy * dy <= r * r && NewUi::hit(b.x, b.y, b.size, b.size);
+        }
 
         std::string lowered(const std::string& text) {
             std::string out = text;
@@ -400,6 +411,18 @@ namespace MusicRows {
             UiRender::roundRect(x, y, w, h, Page::CARD_RADIUS, UiTheme::overlay(Ui::round(14 * lit)),
                                 Page::rowCorners(index, count));
         }
+        const MusicSearch::Song* playing = Player::current();
+        bool active = playing != nullptr &&
+                ((item.song > 0 && playing->id == item.song && (!item.local || playing->file == item.track->file)) ||
+                 (item.voice > 0 && playing->id == item.voice) ||
+                 (item.local && item.track && !item.track->file.empty() && playing->file == item.track->file));
+        if (active) {
+            float flash = playingFlash();
+            if (flash > 0.001f) {
+                UiRender::roundRect(x, y, w, h, Page::CARD_RADIUS, UiTheme::accentSoft(Ui::round(44 * flash)),
+                                    Page::rowCorners(index, count));
+            }
+        }
         float iconY = y + (h - ICON) * 0.5f;
         cover(item.cover, x + PAD, iconY, ICON, item.round ? ICON * 0.5f : ICON_RADIUS, item.glyph);
         float textX = x + PAD + ICON + PAD;
@@ -470,11 +493,6 @@ namespace MusicRows {
         int lines = 1 + (item.detail.empty() && item.extra.empty() ? 0 : 1) + (item.lyric.empty() ? 0 : 1);
         float blockH = 20.0f + (float) (lines - 1) * 20.0f;
         float titleY = y + (h - blockH) * 0.5f;
-        const MusicSearch::Song* playing = Player::current();
-        bool active = playing != nullptr &&
-                ((item.song > 0 && playing->id == item.song && (!item.local || playing->file == item.track->file)) ||
-                 (item.voice > 0 && playing->id == item.voice) ||
-                 (item.local && item.track && !item.track->file.empty() && playing->file == item.track->file));
         float titleW = marked(item.title, highlight, textX, titleY, 20.0f, limit - textX, UiWidgets::TEXT_BODY,
                               active ? UiTheme::accentText() : UiTheme::textPrimary(), UiFont::MEDIUM);
         float tagX = textX + titleW + 8.0f;
@@ -678,5 +696,102 @@ namespace MusicRows {
                 prefetch(tracks[(size_t) i].cover);
             }
         }
+    }
+
+    bool isPlaying(const MusicSearch::Song& song, bool local) {
+        const MusicSearch::Song* playing = Player::current();
+        if (playing == nullptr) {
+            return false;
+        }
+        if (local) {
+            if (!song.file.empty() && playing->file == song.file) {
+                return true;
+            }
+            return song.id > 0 && playing->id == song.id && playing->file == song.file;
+        }
+        return song.id > 0 && playing->id == song.id;
+    }
+
+    int playingIndex(const std::vector<MusicSearch::Song>& tracks, bool local) {
+        for (size_t i = 0; i < tracks.size(); i++) {
+            if (isPlaying(tracks[i], local)) {
+                return (int) i;
+            }
+        }
+        return -1;
+    }
+
+    void flashPlaying() {
+        flashAt = ImGui::GetTime();
+        UiState::keepAnimating();
+    }
+
+    float playingFlash() {
+        double elapsed = ImGui::GetTime() - flashAt;
+        if (elapsed < 0.0 || elapsed >= FLASH_HOLD + FLASH_FADE) {
+            return 0.0f;
+        }
+        UiState::keepAnimating();
+        if (elapsed < FLASH_HOLD) {
+            return 1.0f;
+        }
+        return 1.0f - (float) ((elapsed - FLASH_HOLD) / FLASH_FADE);
+    }
+
+    Locate prepareLocate(const std::string& id, float right, float bottom, bool visible, bool busy, bool blocked) {
+        Locate button;
+        button.id = id;
+        button.size = LOCATE_SIZE;
+        button.x = right - LOCATE_SIZE - LOCATE_MARGIN;
+        button.y = bottom - LOCATE_SIZE - LOCATE_MARGIN;
+        button.visible = visible;
+        button.busy = busy;
+        button.hovered = visible && !blocked && inLocateCircle(button);
+        return button;
+    }
+
+    bool drawLocate(const Locate& button, bool blocked) {
+        float shown = UiState::motionFrom(button.id + "#show", button.visible ? 1.0f : 0.0f, 18.0f, 0.0f);
+        if (shown < 0.005f) {
+            return false;
+        }
+        bool active = button.visible && !blocked && inLocateCircle(button);
+        float hover = UiState::motion(button.id + "#hover", active ? 1.0f : 0.0f, 20.0f);
+        float savedAlpha = UiRender::alphaMul;
+        UiRender::alphaMul = savedAlpha * shown;
+        float r = button.size * 0.5f;
+        float cx = button.x + r;
+        float cy = button.y + r;
+        UiRender::shadow(button.x, button.y, button.size, button.size, r, 14.0f, 4.0f,
+                         UiRender::color(0, 0, 0, UiTheme::isLight() ? 42 : 90));
+        UiWidgets::overlayPanel(button.x, button.y, button.size, button.size, r, UiTheme::menu(), 0xF,
+                                ThemePaintSpec::MENU);
+        if (hover > 0.001f) {
+            UiRender::roundRect(button.x, button.y, button.size, button.size, r,
+                                UiTheme::overlay(Ui::round(22 * hover)));
+        }
+        if (button.busy) {
+            Page::spinner(cx, cy, 7.5f, UiTheme::accent());
+        } else {
+            UiWidgets::icon(Ui::glyph(Icon::LOCATE), cx, cy,
+                            UiRender::mix(UiTheme::textSecondary(), UiTheme::textPrimary(), hover), 17.0f);
+        }
+        UiRender::alphaMul = savedAlpha;
+        if (active) {
+            UiCursor::hand();
+            Page::tooltip(button.busy ? "正在定位当前播放" : "定位到当前播放", button.x, button.y, button.size,
+                          button.size);
+            if (NewUi::click(button.x, button.y, button.size, button.size)) {
+                UiSound::request(UiSound::TICK);
+                UiState::keepAnimating();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    float locateTarget(float listOffset, int index, float rowH, float viewH, float maxScroll) {
+        float rowOffset = listOffset + (float) index * rowH;
+        return std::clamp(rowOffset - (viewH - rowH) * 0.5f, 0.0f, std::max(0.0f, maxScroll));
     }
 }

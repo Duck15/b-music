@@ -1,6 +1,7 @@
 #include "ui/imgui/screens/player/QueuePanel.h"
 #include "ui/imgui/panel/Icon.h"
 #include "app/player/Player.h"
+#include "ui/imgui/screens/music/MusicMenus.h"
 #include "ui/imgui/screens/music/MusicRows.h"
 #include "ui/imgui/screens/player/PlayerBar.h"
 #include "ui/imgui/screens/shell/MainWindow.h"
@@ -108,8 +109,8 @@ namespace QueuePanel {
         }
 
         bool row(size_t place, size_t index, const MusicSearch::Song& song, float x, float y, float w, float top,
-                 float bottom) {
-            bool inside =
+                 float bottom, bool blocked) {
+            bool inside = !blocked &&
                     NewUi::hit(x + 8.0f, std::max(y, top), w - 16.0f, std::min(y + ROW_H, bottom) - std::max(y, top));
             bool hovered = inside && y + ROW_H > top && y < bottom;
             float lit = UiState::motion("queue#row#" + std::to_string(song.id) + "#" + std::to_string(index),
@@ -119,6 +120,13 @@ namespace QueuePanel {
                                     UiTheme::overlay(Ui::round(14 * lit)));
             }
             bool current = index == Player::index();
+            if (current) {
+                float flash = MusicRows::playingFlash();
+                if (flash > 0.001f) {
+                    UiRender::roundRect(x + 8.0f, y + 2.0f, w - 16.0f, ROW_H - 4.0f, 10.0f,
+                                        UiTheme::accentSoft(Ui::round(44 * flash)));
+                }
+            }
             float cy = y + ROW_H * 0.5f;
             if (current) {
                 UiWidgets::icon(Ui::glyph(Icon::VOLUME), x + 30.0f, cy, UiTheme::accentText(), 10.0f);
@@ -139,7 +147,7 @@ namespace QueuePanel {
             if (hovered) {
                 if (MusicRows::glyphButton("queue#remove#" + std::to_string(index), Icon::CLOSE, "从列表中删除",
                                            rightX - 8.0f, cy, 12.0f, UiTheme::textMuted(), UiTheme::textPrimary(), true,
-                                           false)) {
+                                           blocked)) {
                     Player::remove(index);
                     return true;
                 }
@@ -149,7 +157,12 @@ namespace QueuePanel {
                 UiRender::textLine(length, rightX - lengthW, y, ROW_H, UiTheme::textFaint(), UiFont::MEDIUM,
                                    UiWidgets::TEXT_CAPTION);
             }
-            if (hovered && NewUi::click(x + 8.0f, y, w - 52.0f, ROW_H)) {
+            if (hovered && !blocked && NewUi::rightClick) {
+                NewUi::rightClick = false;
+                NewUi::closeMenu();
+                MusicMenus::song(song, 0, NewUi::mouseX, NewUi::mouseY);
+            }
+            if (hovered && !blocked && NewUi::click(x + 8.0f, y, w - 52.0f, ROW_H)) {
                 double now = ImGui::GetTime();
                 bool twice = lastRow == index && now - lastClick < DOUBLE_CLICK;
                 lastRow = twice ? (size_t) -1 : index;
@@ -197,6 +210,9 @@ namespace QueuePanel {
                 UiRender::textLine("播放列表是空的", rectX + (rectW - w) * 0.5f, top, 60.0f, UiTheme::textMuted(),
                                    UiFont::MEDIUM, UiWidgets::TEXT_CONTROL);
             }
+            bool canLocate = !songs.empty() && Player::current() != nullptr && maxOffset > 1.0f;
+            MusicRows::Locate locate =
+                    MusicRows::prepareLocate("queue#locate", rectX + rectW, rectY + rectH, canLocate, false, !opened);
             UiRender::scissor(rectX, top, rectW, view);
             size_t first = (size_t) std::max(0.0f, std::floor(smooth / ROW_H));
             for (size_t i = first; i < songs.size(); i++) {
@@ -205,11 +221,20 @@ namespace QueuePanel {
                     break;
                 }
                 size_t index = Player::slot(i);
-                if (index >= songs.size() || row(i, index, songs[index], rectX, y, rectW, top, bottom)) {
+                if (index >= songs.size() ||
+                    row(i, index, songs[index], rectX, y, rectW, top, bottom, !opened || locate.hovered)) {
                     break;
                 }
             }
             UiRender::unscissor();
+            if (MusicRows::drawLocate(locate, !opened)) {
+                offset = std::clamp((float) Player::place() * ROW_H - view * 0.5f + ROW_H * 0.5f, 0.0f, maxOffset);
+                MusicRows::flashPlaying();
+            }
+            if (opened && NewUi::rightClick && NewUi::hit(rectX, rectY, rectW, rectH)) {
+                NewUi::rightClick = false;
+                NewUi::closeMenu();
+            }
             UiRender::alphaMul = saved;
         }
     }

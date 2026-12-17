@@ -170,9 +170,16 @@ namespace AlbumPage {
             bodyH = (float) detail.tracks.size() * MusicRows::ROW_H + MusicGrid::footerHeight(detail.tracks.empty());
         }
         float contentH = bodyOffset + bodyH + MainWindow::contentInset();
-        Page::Scroll scroll("album#" + std::to_string(id) + "#" + std::to_string(tab), top, bottom, contentH, left,
-                            width);
+        int playingRow = tab == TAB_SONGS ? MusicRows::playingIndex(detail.tracks) : -1;
+        std::string scrollId = "album#" + std::to_string(id) + "#" + std::to_string(tab);
+        float safeBottom = bottom - MainWindow::contentInset();
+        float viewH = std::max(0.0f, safeBottom - top);
+        float maxScroll = std::max(0.0f, contentH - (bottom - top));
+        bool canLocate = tab == TAB_SONGS && playingRow >= 0 && maxScroll > 1.0f;
+        Page::Scroll scroll(scrollId, top, bottom, contentH, left, width);
         bool blocked = scroll.begin();
+        MusicRows::Locate locate =
+                MusicRows::prepareLocate("album#locate", right, safeBottom, canLocate, false, Page::occluded());
         float y = top - scroll.offset;
         if (y + COVER > top) {
             header(detail, left, right, y, blocked);
@@ -198,13 +205,18 @@ namespace AlbumPage {
                 }
             }
         } else {
-            MusicRows::songs("album", detail.tracks, left, bodyY, width, top, bottom, blocked);
+            MusicRows::songs("album", detail.tracks, left, bodyY, width, top, bottom, blocked || locate.hovered);
             if (detail.tracks.empty()) {
                 MusicGrid::footer("album#songs", std::string(), false, true, "专辑里还没有歌曲", left, right, bodyY,
                                   blocked);
             }
         }
         scroll.end();
+        if (MusicRows::drawLocate(locate, Page::occluded())) {
+            Page::scrollTo(scrollId,
+                           MusicRows::locateTarget(bodyOffset, playingRow, MusicRows::ROW_H, viewH, maxScroll));
+            MusicRows::flashPlaying();
+        }
         if (tab == TAB_COMMENTS && scroll.offset + (bottom - top) > contentH - LOAD_AHEAD) {
             CommentSection::loadMore(Comments::Kind::Album, id);
         }

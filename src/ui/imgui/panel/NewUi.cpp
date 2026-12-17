@@ -2007,6 +2007,7 @@ namespace NewUi {
         }
         UiOverlays::open(UiOverlays::menu);
         contextMenu.closeChild();
+        contextMenu.resetScroll();
         menuOwner = owner;
         menuItems = std::move(items);
         menuX = x;

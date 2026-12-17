@@ -8,6 +8,7 @@
 #include "app/player/Player.h"
 #include "app/system/Config.h"
 #include "ui/imgui/screens/account/LoginDialog.h"
+#include "ui/imgui/screens/music/MusicMenus.h"
 #include "ui/imgui/screens/music/MusicRows.h"
 #include "ui/imgui/screens/player/QueuePanel.h"
 #include "ui/imgui/screens/player/TogetherPanel.h"
@@ -243,6 +244,11 @@ namespace PlayerBar {
             }
             if (hovered) {
                 UiCursor::hand();
+            }
+            if (!blocked && NewUi::rightClick && NewUi::hit(hitX, hitY, hitW, COVER)) {
+                NewUi::rightClick = false;
+                NewUi::closeMenu();
+                MusicMenus::song(song, 0, NewUi::mouseX, NewUi::mouseY);
             }
             if (!blocked && !overArtists && NewUi::click(hitX, hitY, hitW, COVER)) {
                 UiSound::request(UiSound::TICK);

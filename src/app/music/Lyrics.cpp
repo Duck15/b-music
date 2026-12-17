@@ -614,7 +614,7 @@ namespace Lyrics {
                 if (!line.words.empty()) {
                     entry.dynamic = true;
                 }
-                if (!line.translation.empty()) {
+                if (!line.translation.empty() || !line.backgroundTranslation.empty()) {
                     entry.translated = true;
                 }
                 if (!line.interlude) {

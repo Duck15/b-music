@@ -91,9 +91,16 @@ namespace RecordPage {
         bool footer = record.loading || !record.problem.empty() || items.empty();
         float contentH = listOffset + (float) items.size() * MusicRows::ROW_H + MusicGrid::footerHeight(footer) +
                 MainWindow::contentInset();
-        Page::Scroll scroll("record#" + std::to_string(id) + "#" + std::to_string(tab), top, bottom, contentH, left,
-                            width);
+        int playingRow = MusicRows::playingIndex(record.songs);
+        std::string scrollId = "record#" + std::to_string(id) + "#" + std::to_string(tab);
+        float safeBottom = bottom - MainWindow::contentInset();
+        float viewH = std::max(0.0f, safeBottom - top);
+        float maxScroll = std::max(0.0f, contentH - (bottom - top));
+        bool canLocate = playingRow >= 0 && maxScroll > 1.0f;
+        Page::Scroll scroll(scrollId, top, bottom, contentH, left, width);
         bool blocked = scroll.begin();
+        MusicRows::Locate locate =
+                MusicRows::prepareLocate("record#locate", right, safeBottom, canLocate, false, Page::occluded());
         float y = top - scroll.offset;
         if (y + TITLE_H > top) {
             std::string title = titleOf(id, detail);
@@ -123,7 +130,7 @@ namespace RecordPage {
         int last = std::min(count - 1, (int) std::ceil((bottom - listY) / MusicRows::ROW_H));
         for (int i = first; i <= last; i++) {
             if (MusicRows::row(items[(size_t) i], left, listY + (float) i * MusicRows::ROW_H, width, MusicRows::ROW_H,
-                               i, count, std::string(), blocked) &&
+                               i, count, std::string(), blocked || locate.hovered) &&
                 MusicRows::doubled()) {
                 Player::play(record.songs, (size_t) i);
             }
@@ -139,5 +146,10 @@ namespace RecordPage {
             Users::reloadRecord(id, week);
         }
         scroll.end();
+        if (MusicRows::drawLocate(locate, Page::occluded())) {
+            Page::scrollTo(scrollId,
+                           MusicRows::locateTarget(listOffset, playingRow, MusicRows::ROW_H, viewH, maxScroll));
+            MusicRows::flashPlaying();
+        }
     }
 }
