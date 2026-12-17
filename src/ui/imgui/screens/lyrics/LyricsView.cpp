@@ -79,7 +79,8 @@ namespace LyricsView {
             float padY = 10.0f;
             float backSize = 23.0f;
             float backRowH = 31.0f;
-            float backGap = 10.0f;
+            float backGap = 22.0f;
+            float backPadY = 8.0f;
             float noteSize = 14.0f;
             float noteRowH = 21.0f;
             float noteGap = 2.0f;
@@ -109,6 +110,7 @@ namespace LyricsView {
             bool credit = false;
             bool dynamic = false;
             bool right = false;
+            bool backing = false;
             std::vector<Row> rows;
             std::vector<Row> extra;
             std::string original;
@@ -123,9 +125,6 @@ namespace LyricsView {
             float blur = 0.0f;
             float hover = 0.0f;
             float dim = INACTIVE;
-            std::vector<Row> back;
-            std::vector<Row> note;
-            bool backTimed = false;
         };
 
         std::vector<Item> items;
@@ -245,7 +244,8 @@ namespace LyricsView {
             m.padY = m.size * 0.34f;
             m.backSize = m.size * 0.72f;
             m.backRowH = m.backSize * 1.34f;
-            m.backGap = m.size * 0.3f;
+            m.backGap = m.size * 0.68f;
+            m.backPadY = m.size * 0.24f;
             m.noteSize = std::max(11.0f, m.extraSize * 0.8f);
             m.noteRowH = m.noteSize * 1.5f;
             m.noteGap = m.size * 0.06f;
@@ -307,6 +307,18 @@ namespace LyricsView {
                 end--;
             }
             return text.substr(0, end);
+        }
+
+        std::string trimmed(const std::string& text) {
+            size_t start = 0;
+            size_t end = text.size();
+            while (start < end && text[start] == ' ') {
+                start++;
+            }
+            while (end > start && text[end - 1] == ' ') {
+                end--;
+            }
+            return text.substr(start, end - start);
         }
 
         std::vector<Token> plainTokens(const std::string& text) {
@@ -491,7 +503,8 @@ namespace LyricsView {
             return tokens;
         }
 
-        Item itemFor(const Lyrics::Line& line, const Metrics& m, float maxWidth, bool translation) {
+        void appendItems(const Lyrics::Line& line, const Metrics& m, float maxWidth, bool translation,
+                         std::vector<Item>& out) {
             Item item;
             item.start = line.start;
             item.duration = line.duration;
@@ -500,7 +513,8 @@ namespace LyricsView {
             item.right = line.duet;
             if (item.interlude) {
                 item.height = m.dotsH;
-                return item;
+                out.push_back(std::move(item));
+                return;
             }
             if (item.credit) {
                 std::vector<Row> rows;
@@ -511,7 +525,8 @@ namespace LyricsView {
                 for (const Row& row : item.rows) {
                     item.width = std::max(item.width, row.width);
                 }
-                return item;
+                out.push_back(std::move(item));
+                return;
             }
             item.original = line.text;
             item.translation = line.translation;
@@ -537,24 +552,6 @@ namespace LyricsView {
                          item.extra);
                 height += m.extraGap + (float) item.extra.size() * m.extraRowH;
             }
-            std::vector<Token> echo = backTokens(line);
-            if (!echo.empty()) {
-                item.backTimed = !line.backgroundWords.empty();
-                measure(echo, UiFont::SCROLL_NOTE, m.backSize);
-                flow(echo, maxWidth, m.backRowH, item.back);
-                for (Row& row : item.back) {
-                    row.y += height + m.backGap;
-                }
-                height += m.backGap + (float) item.back.size() * m.backRowH;
-                for (const Lyrics::Word& word : line.backgroundWords) {
-                    item.duration = std::max(item.duration, word.start + word.duration - line.start);
-                }
-                if (translation && !line.backgroundTranslation.empty()) {
-                    textRows(line.backgroundTranslation, UiFont::SCROLL_NOTE, m.noteSize, m.noteRowH, height + m.noteGap,
-                             maxWidth, item.note);
-                    height += m.noteGap + (float) item.note.size() * m.noteRowH;
-                }
-            }
             item.height = height;
             item.shown = 1.0f;
             for (const Row& row : item.rows) {
@@ -563,13 +560,51 @@ namespace LyricsView {
             for (const Row& row : item.extra) {
                 item.width = std::max(item.width, row.width);
             }
-            for (const Row& row : item.back) {
-                item.width = std::max(item.width, row.width);
+            out.push_back(std::move(item));
+
+            std::vector<Token> echo = backTokens(line);
+            if (!echo.empty()) {
+                Item back;
+                back.backing = true;
+                back.right = line.duet;
+                back.dynamic = !line.backgroundWords.empty();
+                if (back.dynamic) {
+                    int minStart = echo.front().start;
+                    int maxEnd = echo.front().start + echo.front().duration;
+                    for (const Token& token : echo) {
+                        minStart = std::min(minStart, token.start);
+                        maxEnd = std::max(maxEnd, token.start + token.duration);
+                    }
+                    back.start = minStart;
+                    back.duration = std::max(0, maxEnd - minStart);
+                } else {
+                    back.start = line.start;
+                    back.duration = line.duration;
+                }
+                std::string original;
+                for (const Token& token : echo) {
+                    original += token.text;
+                }
+                back.original = trimmed(original);
+                back.translation = line.backgroundTranslation;
+                measure(echo, UiFont::SCROLL_NOTE, m.backSize);
+                flow(echo, maxWidth, m.backRowH, back.rows);
+                float backHeight = (float) back.rows.size() * m.backRowH;
+                if (translation && !line.backgroundTranslation.empty()) {
+                    textRows(line.backgroundTranslation, UiFont::SCROLL_NOTE, m.noteSize, m.noteRowH,
+                             backHeight + m.noteGap, maxWidth, back.extra);
+                    backHeight += m.noteGap + (float) back.extra.size() * m.noteRowH;
+                }
+                back.height = backHeight;
+                back.shown = 1.0f;
+                for (const Row& row : back.rows) {
+                    back.width = std::max(back.width, row.width);
+                }
+                for (const Row& row : back.extra) {
+                    back.width = std::max(back.width, row.width);
+                }
+                out.push_back(std::move(back));
             }
-            for (const Row& row : item.note) {
-                item.width = std::max(item.width, row.width);
-            }
-            return item;
         }
 
         void build(float width, const Metrics& m, unsigned revision, bool translation) {
@@ -578,7 +613,7 @@ namespace LyricsView {
             std::vector<Item> next;
             next.reserve(lines.size());
             for (const Lyrics::Line& line : lines) {
-                next.push_back(itemFor(line, m, maxWidth, translation));
+                appendItems(line, m, maxWidth, translation, next);
             }
             bool same = revision == builtRevision && next.size() == items.size();
             if (same) {
@@ -611,11 +646,20 @@ namespace LyricsView {
 
         int indexAt(double ms) {
             int found = -1;
+            int foundStart = -1;
             for (int i = 0; i < (int) items.size(); i++) {
-                if (items[i].credit || items[i].start > ms) {
+                const Item& item = items[(size_t) i];
+                if (item.credit) {
                     break;
                 }
-                found = i;
+                if (item.start > ms) {
+                    continue;
+                }
+                if (found < 0 || item.start > foundStart || (item.start == foundStart && !item.backing) ||
+                    (!item.backing && items[(size_t) found].backing)) {
+                    found = i;
+                    foundStart = item.start;
+                }
             }
             return found;
         }
@@ -768,18 +812,13 @@ namespace LyricsView {
             }
         }
 
-        void drawBack(const Item& item, float left, float top, double ms, bool timed, float fade, const Metrics& m) {
+        void drawBack(const Item& item, float left, float top, double ms, bool live, float fade, const Metrics& m) {
             float rest = item.dim * 0.92f;
-            if (!timed || !item.backTimed) {
-                drawRows(item.back, left, top, m.backRowH, UiFont::SCROLL_NOTE, m.backSize,
-                         (rest + (0.74f - rest) * item.focus) * fade);
-                return;
-            }
             float feather = m.backSize * FEATHER;
-            for (const Row& row : item.back) {
+            for (const Row& row : item.rows) {
                 float base = UiFont::lineBaseline(top + row.y, m.backRowH, UiFont::SCROLL_NOTE, m.backSize);
                 for (const Token& token : row.tokens) {
-                    float p = progressOf(token, ms);
+                    float p = live ? progressOf(token, ms) : 1.0f;
                     float x = left + alignOf(row) + token.x;
                     UiFont::Mask mask;
                     mask.edge = x - feather * 0.5f + p * (token.fit + feather);
@@ -1131,7 +1170,8 @@ namespace LyricsView {
                 }
                 offsets[i] = cursor;
                 float share = item.interlude ? item.shown : 1.0f;
-                float stepGap = item.credit ? m.creditGap : m.gap;
+                float stepGap = item.credit ? m.creditGap
+                        : (!item.interlude && i + 1 < items.size() && items[i + 1].backing ? m.backGap : m.gap);
                 cursor += (item.height + stepGap) * share;
             }
             float contentHeight = cursor;
@@ -1195,13 +1235,19 @@ namespace LyricsView {
                 float bottom = top + span;
                 bool visible = bottom >= viewTop - m.rowH && top <= viewBottom + m.rowH;
                 float fade = edgeFade(top, bottom, viewTop, viewBottom) * fadeIn;
-                bool over = visible && !blocked && !onToggle && !item.credit && span > 1.0f &&
-                        NewUi::hit(x, std::max(viewTop, top - m.padY), w, span + m.padY * 2.0f);
+                float padY = item.backing ? m.backPadY : m.padY;
+                float hitTop = std::max(viewTop, top - padY);
+                float hitBottom = std::min(viewBottom, top + span + padY);
+                bool over = visible && !blocked && !onToggle && !item.credit && span > 1.0f && hitBottom > hitTop &&
+                        NewUi::hit(x, hitTop, w, hitBottom - hitTop);
                 bool picked = menuOpen && (int) i == menuLine;
                 item.hover = approach(item.hover, (over || picked) ? 1.0f : 0.0f, 14.0f, dt);
                 bool sung = synced && !item.interlude && !item.credit && ms >= (double) item.start &&
                         ms < (double) item.start + (double) item.duration;
-                bool focused = ((int) i == highlight || sung) && !item.credit;
+                bool sameStart = synced && !item.interlude && !item.credit && highlight >= 0 &&
+                        items[(size_t) highlight].start == item.start &&
+                        (item.duration <= 0 || ms < (double) item.start + (double) item.duration);
+                bool focused = ((int) i == highlight || sung || sameStart) && !item.credit;
                 item.focus = approach(item.focus, focused ? 1.0f : 0.0f, 8.5f, dt);
                 float blurGoal = browsing || !synced || item.credit || over || picked || focused ? 0.0f : blurFor(distance);
                 item.blur = approach(item.blur, blurGoal, 7.0f, dt);
@@ -1216,7 +1262,8 @@ namespace LyricsView {
                     hovered = (int) i;
                 }
                 if (item.hover > 0.01f) {
-                    UiRender::roundRect(x - PAD_X * 0.25f, top - m.padY, w, span + m.padY * 2.0f, 14.0f,
+                    float radius = item.backing ? 11.0f : 14.0f;
+                    UiRender::roundRect(x - PAD_X * 0.25f, top - padY, w, span + padY * 2.0f, radius,
                                         white(0.08f * item.hover * fade));
                 }
                 if (item.interlude) {
@@ -1229,19 +1276,24 @@ namespace LyricsView {
                     drawRows(item.rows, left, top, m.creditRowH, UiFont::SCROLL_NOTE, m.creditSize, 0.42f * fade);
                     continue;
                 }
-                bool live = (int) i == highlight || sung;
+                bool live = (int) i == highlight || sung || sameStart;
+                float extraAlpha = (item.dim * 0.92f + (0.74f - item.dim * 0.92f) * item.focus) * fade;
+                if (item.backing) {
+                    if (synced && item.dynamic && item.focus > 0.01f) {
+                        drawBack(item, left, top, ms, live, fade, m);
+                    } else {
+                        drawRows(item.rows, left, top, m.backRowH, UiFont::SCROLL_NOTE, m.backSize, extraAlpha);
+                    }
+                    drawRows(item.extra, left, top, m.noteRowH, UiFont::SCROLL_NOTE, m.noteSize, extraAlpha * 0.82f);
+                    continue;
+                }
                 if (item.dynamic && item.focus > 0.01f) {
                     drawDynamic(item, left, top, ms, live, fade, m);
                 } else {
                     drawRows(item.rows, left, top, m.rowH, UiFont::SCROLL_LYRIC, m.size,
                              (item.dim + (1.0f - item.dim) * item.focus) * fade);
                 }
-                float extraAlpha = (item.dim * 0.92f + (0.74f - item.dim * 0.92f) * item.focus) * fade;
                 drawRows(item.extra, left, top, m.extraRowH, UiFont::SCROLL_NOTE, m.extraSize, extraAlpha);
-                if (!item.back.empty()) {
-                    drawBack(item, left, top, ms, synced, fade, m);
-                    drawRows(item.note, left, top, m.noteRowH, UiFont::SCROLL_NOTE, m.noteSize, extraAlpha * 0.82f);
-                }
             }
             lineShift = 0.0f;
             rowSpan = 0.0f;
@@ -1268,7 +1320,7 @@ namespace LyricsView {
                 if (span < 1.0f || top + span < viewTop || top > viewBottom) {
                     continue;
                 }
-                float pad = std::min(m.gap * 0.45f, m.size * 0.4f);
+                float pad = std::min((item.backing ? m.backGap : m.gap) * 0.45f, m.size * 0.4f);
                 float y0 = std::max(viewTop, top - pad);
                 float y1 = std::min(viewBottom, top + span + pad);
                 if (y1 - y0 < 1.0f) {

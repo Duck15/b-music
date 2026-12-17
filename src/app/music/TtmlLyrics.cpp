@@ -297,8 +297,27 @@ namespace TtmlLyrics {
             }
         }
 
-        std::map<std::string, std::string> headTexts(const Node& root, std::string_view group) {
-            std::map<std::string, std::string> out;
+        struct SplitText {
+            std::string main;
+            std::string background;
+        };
+
+        void splitText(const Node& node, std::string& mainOut, std::string& bgOut) {
+            if (!node.element()) {
+                mainOut += node.text;
+                return;
+            }
+            for (const Node& child : node.children) {
+                if (child.element() && localName(child.name) == "span" && child.attr("role") == "x-bg") {
+                    textOf(child, bgOut);
+                } else {
+                    splitText(child, mainOut, bgOut);
+                }
+            }
+        }
+
+        std::map<std::string, SplitText> headTexts(const Node& root, std::string_view group) {
+            std::map<std::string, SplitText> out;
             std::vector<const Node*> groups;
             findAll(root, group, groups);
             for (const Node* entry : groups) {
@@ -306,9 +325,13 @@ namespace TtmlLyrics {
                 findAll(*entry, "text", texts);
                 for (const Node* text : texts) {
                     std::string key = text->attr("for");
-                    std::string value = trim(textOf(*text));
-                    if (!key.empty() && !value.empty() && out.find(key) == out.end()) {
-                        out[key] = value;
+                    SplitText split;
+                    splitText(*text, split.main, split.background);
+                    split.main = trim(split.main);
+                    split.background = trim(split.background);
+                    if (!key.empty() && (!split.main.empty() || !split.background.empty()) &&
+                        out.find(key) == out.end()) {
+                        out[key] = std::move(split);
                     }
                 }
             }
@@ -389,8 +412,8 @@ namespace TtmlLyrics {
         std::vector<b_music_base_ncm::LyricLine> lines;
         Reader reader(xml);
         Node root = reader.document();
-        std::map<std::string, std::string> translations = headTexts(root, "translation");
-        std::map<std::string, std::string> romans = headTexts(root, "transliteration");
+        std::map<std::string, SplitText> translations = headTexts(root, "translation");
+        std::map<std::string, SplitText> romans = headTexts(root, "transliteration");
         std::vector<const Node*> bodies;
         findAll(root, "body", bodies);
         if (bodies.empty()) {
@@ -414,7 +437,7 @@ namespace TtmlLyrics {
                 }
                 std::string role = child.attr("role");
                 if (role == "x-translation") {
-                    translation += textOf(child);
+                    splitText(child, translation, backgroundTranslation);
                 } else if (role == "x-roman") {
                     roman += textOf(child);
                 } else if (role == "x-bg") {
@@ -458,7 +481,8 @@ namespace TtmlLyrics {
                     line.dynamic_lyric.push_back(std::move(word));
                 }
             }
-            if (line.original_lyric.empty()) {
+            bool promotedBackground = line.original_lyric.empty();
+            if (promotedBackground) {
                 line.original_lyric = line.background_lyric;
                 line.background_lyric.clear();
                 for (auto& word : background.list) {
@@ -472,13 +496,21 @@ namespace TtmlLyrics {
                 line.background_translated_lyric = trim(backgroundTranslation);
             }
             std::string key = p->attr("key");
+            auto foundTranslation = translations.find(key);
             line.translated_lyric = trim(translation);
-            if (line.translated_lyric.empty() && translations.count(key) != 0) {
-                line.translated_lyric = translations[key];
+            if (line.translated_lyric.empty() && foundTranslation != translations.end()) {
+                line.translated_lyric = !foundTranslation->second.main.empty()
+                        ? foundTranslation->second.main
+                        : (promotedBackground ? foundTranslation->second.background : std::string());
             }
+            if (!promotedBackground && !line.background_lyric.empty() && line.background_translated_lyric.empty() &&
+                foundTranslation != translations.end()) {
+                line.background_translated_lyric = foundTranslation->second.background;
+            }
+            auto foundRoman = romans.find(key);
             line.roman_lyric = trim(roman);
-            if (line.roman_lyric.empty() && romans.count(key) != 0) {
-                line.roman_lyric = romans[key];
+            if (line.roman_lyric.empty() && foundRoman != romans.end()) {
+                line.roman_lyric = foundRoman->second.main;
             }
             std::string agent = p->attr("agent");
             line.duet = !agent.empty() && agent != "v1";
