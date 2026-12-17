@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -22,5 +24,7 @@ namespace Library {
     bool subscribes(std::int64_t playlist);
     void subscribe(const Playlist& playlist, bool on);
     void refresh();
+    void create(const std::string& name, bool secret, std::function<void(std::int64_t, const std::string&)> done);
+    void move(size_t from, size_t to);
     void clear();
 }

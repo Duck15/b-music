@@ -31,6 +31,8 @@ namespace AudioOutput {
     void setVolume(float volume);
     void setFade(bool enabled);
     void setBalance(bool enabled);
+    void setSpeed(double speed);
+    double lag();
     void blend(std::shared_ptr<MediaSession> next, double startMs, Shape outgoing, Shape incoming);
     bool blending();
     void handover();

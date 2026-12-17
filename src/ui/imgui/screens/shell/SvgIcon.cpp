@@ -165,9 +165,13 @@ namespace SvgIcon {
                 case Shape::Mail:
                     body = R"(<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>)";
                     break;
+                case Shape::PictureInPicture:
+                    body = R"(<path d="M21 9V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h4"/><rect width="10" height="7" x="12" y="13" rx="2"/>)";
+                    break;
                 case Shape::Headphones:
                     body = R"(<path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/>)";
                     break;
+                case Shape::Gauge: body = R"(<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>)"; break;
             }
             std::string fill = filled ? "#ffffff" : "none";
             return R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill=")" +

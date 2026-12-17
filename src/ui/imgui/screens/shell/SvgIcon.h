@@ -52,7 +52,9 @@ namespace SvgIcon {
         ThumbsDown,
         AudioLines,
         Mail,
-        Headphones
+        Headphones,
+        PictureInPicture,
+        Gauge
     };
 
     constexpr float STROKE = 1.6f;

@@ -10,6 +10,8 @@
 #include "../panel/UiWidgets.h"
 #include "../widget/SwatchWidget.h"
 
+#include <utility>
+
 float ToggleMenuItem::itemTrailWidth() {
     return 36.0f;
 }
@@ -176,6 +178,11 @@ std::shared_ptr<ActionMenuItem> ActionMenuItem::image(uint32_t texture, float ra
     return shared_from_this();
 }
 
+std::shared_ptr<ActionMenuItem> ActionMenuItem::paintIcon(std::function<void(float cx, float cy)> painter) {
+    iconPainter = std::move(painter);
+    return shared_from_this();
+}
+
 std::shared_ptr<ActionMenuItem> ActionMenuItem::terminalIcon(int kind) {
     terminalKind = kind;
     return shared_from_this();
@@ -246,6 +253,10 @@ void ActionMenuItem::itemTrail(bool hovered) {
 }
 
 bool ActionMenuItem::itemIcon(float cx, float cy, uint32_t tint) {
+    if (iconPainter) {
+        iconPainter(cx, cy);
+        return true;
+    }
     if (imageTexture != 0 && imageRadius > 0.0f) {
         ShaderUtil::roundTex(UiRender::transformX(cx - 8.0f), UiRender::transformY(cy - 8.0f),
                              UiRender::transformW(16.0f), UiRender::transformW(16.0f),

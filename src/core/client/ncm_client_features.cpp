@@ -810,14 +810,63 @@ Result<bool> CloudMusicClient::subscribe_dj_radio(std::int64_t radio_id,
   return j_int(doc, "code", -1) == 200;
 }
 
-Result<std::string> CloudMusicClient::get_recommended_voicelists(int limit) {
+Result<std::vector<DjProgramInfo>>
+CloudMusicClient::get_recommended_voices(int limit) {
   nlohmann::json data;
   data["limit"] = limit;
 
   const auto opts = make_endpoint_options("/api/pc/voicelist/rcmd/list",
                                           data.dump(), default_crypto_, false);
   BMN_TRY_ASSIGN(const auto resp, http_.api_request(opts));
-  return resp.body;
+  BMN_TRY_ASSIGN(const auto doc,
+                 parse_response_json(resp, "get_recommended_voices"));
+
+  std::vector<DjProgramInfo> out;
+  if (!doc.contains("data") || !doc["data"].is_object() ||
+      !doc["data"].contains("recommendVoiceVOS") ||
+      !doc["data"]["recommendVoiceVOS"].is_array()) {
+    return out;
+  }
+  for (const auto &v : doc["data"]["recommendVoiceVOS"]) {
+    if (!v.is_object()) {
+      continue;
+    }
+    DjProgramInfo p{};
+    if (v.contains("djProgram") && v["djProgram"].is_object()) {
+      p = parse_dj_program(v["djProgram"]);
+    }
+    if (p.id == 0) {
+      p.id = j_i64(v, "id", 0);
+    }
+    if (p.name.empty()) {
+      p.name = j_str(v, "name");
+    }
+    if (p.cover_url.empty()) {
+      p.cover_url = j_str(v, "picUrl");
+    }
+    if (p.duration_ms == 0) {
+      p.duration_ms = j_i64(v, "duration", 0);
+    }
+    if (p.listener_count == 0) {
+      p.listener_count = j_i64(v, "playCount", 0);
+    }
+    if (p.main_song_id == 0) {
+      p.main_song_id = j_i64(v, "mainTrackId", 0);
+    }
+    if (p.radio.id == 0) {
+      p.radio.id = j_i64(v, "radioId", 0);
+    }
+    if (p.radio.name.empty()) {
+      p.radio.name = j_str(v, "radioName");
+    }
+    if (p.radio.category.empty()) {
+      p.radio.category = j_str(v, "label");
+    }
+    if (p.id > 0) {
+      out.push_back(std::move(p));
+    }
+  }
+  return out;
 }
 
 Result<DjRadioListResult>
@@ -2174,12 +2223,13 @@ CloudMusicClient::send_private_album(std::span<const std::int64_t> user_ids,
     arr.push_back(id);
   }
   nlohmann::json data;
+  data["type"] = "album";
   data["id"] = album_id;
   data["msg"] = std::string(msg);
   data["userIds"] = arr.dump();
 
-  const auto opts = make_endpoint_options(
-      "/api/album/private/send", data.dump(), EncryptionMode::Weapi, false);
+  const auto opts = make_endpoint_options("/api/msg/private/send", data.dump(),
+                                          EncryptionMode::Weapi, false);
   BMN_TRY_ASSIGN(const auto resp, http_.api_request(opts));
   BMN_TRY_ASSIGN(const auto doc,
                  parse_response_json(resp, "send_private_album"));
@@ -2221,6 +2271,15 @@ CloudMusicClient::get_msg_comments(std::int64_t uid, int limit,
       item.time = j_i64(c, "time", 0);
       item.resource_type = j_int(c, "resourceType", 0);
       item.liked = j_bool(c, "liked", false);
+      if (!item.resource_json.empty()) {
+        const auto res =
+            nlohmann::json::parse(item.resource_json, nullptr, false);
+        if (!res.is_discarded() && res.is_object()) {
+          item.resource_id = j_i64(res, "id", 0);
+          item.resource_name = j_str(res, "name");
+          item.resource_cover = j_str(res, "imgUrl");
+        }
+      }
       if (c.contains("user") && c["user"].is_object()) {
         item.user = parse_user_info(c["user"]);
       }
@@ -2290,8 +2349,33 @@ Result<MsgForwardListResult> CloudMusicClient::get_msg_forwards(int limit,
             item.from_user = parse_user_info(inner["user"]);
           }
           if (inner.contains("resource") && inner["resource"].is_object()) {
-            item.resource_name = j_str(inner["resource"], "name",
-                                       j_str(inner["resource"], "title"));
+            const auto &res = inner["resource"];
+            item.resource_name = j_str(res, "name", j_str(res, "title"));
+            item.resource_id = j_i64(res, "id", 0);
+            item.resource_cover =
+                j_str(res, "picUrl",
+                      j_str(res, "coverImgUrl", j_str(res, "coverUrl")));
+            if (item.resource_cover.empty() && res.contains("album") &&
+                res["album"].is_object()) {
+              item.resource_cover = j_str(res["album"], "picUrl");
+            }
+            if (res.contains("artists") && res["artists"].is_array()) {
+              for (const auto &artist : res["artists"]) {
+                const std::string name = j_str(artist, "name");
+                if (name.empty()) {
+                  continue;
+                }
+                if (!item.resource_detail.empty()) {
+                  item.resource_detail += " / ";
+                }
+                item.resource_detail += name;
+              }
+            }
+          }
+          item.resource_type = j_int(inner, "resourceType", 0);
+          if (item.thread_id.empty() && inner.contains("comment") &&
+              inner["comment"].is_object()) {
+            item.thread_id = j_str(inner["comment"], "threadId");
           }
         }
       }
@@ -2299,6 +2383,56 @@ Result<MsgForwardListResult> CloudMusicClient::get_msg_forwards(int limit,
     }
   }
   return out;
+}
+
+namespace {
+
+const nlohmann::json *object_at(const nlohmann::json &node, const char *key) {
+  const auto found = node.find(key);
+  return found != node.end() && found->is_object() ? &*found : nullptr;
+}
+
+void fill_notice_target(const nlohmann::json &inner, MsgNoticeItem &item) {
+  if (const auto *p = object_at(inner, "playlist")) {
+    item.target_id = j_i64(*p, "id", 0);
+    item.target_name = j_str(*p, "name");
+    item.target_cover = j_str(*p, "coverImgUrl");
+  } else if (const auto *c = object_at(inner, "comment")) {
+    item.target_id = j_i64(*c, "commentId", 0);
+    item.target_name = j_str(*c, "content");
+    item.thread_id = j_str(*c, "threadId");
+  } else if (const auto *t = object_at(inner, "track")) {
+    item.target_id = j_i64(*t, "id", 0);
+    if (const auto *info = object_at(*t, "info")) {
+      item.thread_id = j_str(*info, "threadId");
+    }
+    const auto body = nlohmann::json::parse(j_str(*t, "json"), nullptr, false);
+    if (!body.is_discarded() && body.is_object()) {
+      item.target_name = j_str(body, "msg");
+      if (const auto *song = object_at(body, "song")) {
+        if (item.target_name.empty()) {
+          item.target_name = j_str(*song, "name");
+        }
+        if (const auto *album = object_at(*song, "album")) {
+          item.target_cover = j_str(*album, "picUrl");
+        }
+      }
+    }
+  } else if (const auto *g = object_at(inner, "program")) {
+    item.target_id = j_i64(*g, "id", 0);
+    item.target_name = j_str(*g, "name");
+    item.target_cover = j_str(*g, "coverUrl");
+    item.thread_id = j_str(*g, "commentThreadId");
+  } else if (const auto *r = object_at(inner, "djRadio")) {
+    item.target_id = j_i64(*r, "id", 0);
+    item.target_name = j_str(*r, "name");
+    item.target_cover = j_str(*r, "picUrl");
+  } else if (const auto *n = object_at(inner, "generalNotice")) {
+    item.action = j_str(*n, "actionDesc");
+    item.target_name = j_str(*n, "content");
+  }
+}
+
 }
 
 Result<MsgNoticeListResult>
@@ -2329,6 +2463,15 @@ CloudMusicClient::get_msg_notices(int limit, std::int64_t last_time) {
       item.queued = j_bool(n, "queued", false);
       item.push_msg = j_str(n, "pushMsg");
       item.notice_json = j_str(n, "notice");
+      const auto inner =
+          nlohmann::json::parse(item.notice_json, nullptr, false);
+      if (!inner.is_discarded() && inner.is_object()) {
+        item.kind = j_int(inner, "type", 0);
+        if (inner.contains("user") && inner["user"].is_object()) {
+          item.actor = parse_user_info(inner["user"]);
+        }
+        fill_notice_target(inner, item);
+      }
       out.notices.push_back(std::move(item));
     }
   }

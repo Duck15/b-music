@@ -1,4 +1,5 @@
 #include "ui/imgui/screens/follow/FollowPage.h"
+#include "ui/imgui/screens/music/MusicMenus.h"
 #include "app/music/Account.h"
 #include "app/music/Comments.h"
 #include "app/music/Events.h"
@@ -65,11 +66,11 @@ namespace FollowPage {
         constexpr float SECTION_H = 28.0f;
         constexpr float SECTION_SIZE = 16.0f;
         constexpr float LOAD_AHEAD = 800.0f;
-        constexpr float DIALOG_W = 520.0f;
+        constexpr float DIALOG_W = 440.0f;
         constexpr float BOX_H = 140.0f;
         constexpr float TOOL_GAP = 10.0f;
         constexpr float TOOL_HIT = 28.0f;
-        constexpr float DIALOG_H = Dialog::HEADER + BOX_H + TOOL_GAP + TOOL_HIT + 20.0f + Dialog::FOOTER;
+        constexpr float DIALOG_H = Dialog::HEADER + BOX_H + TOOL_GAP + TOOL_HIT + Dialog::GAP + Dialog::FOOTER;
         constexpr float EMOJI_CELL = 36.0f;
         constexpr float EMOJI_PAD = 8.0f;
         constexpr float EMOJI_MAX_H = 168.0f;
@@ -406,9 +407,9 @@ namespace FollowPage {
                         for (size_t i = 0; i < candidates.size(); i++) {
                             MusicSearch::Song song = candidates[i];
                             std::string label = song.name + (song.artists.empty() ? "" : "  " + song.artists);
-                            items.push_back(ActionMenuItem::make(
-                                    label, i == 0 && Player::current() != nullptr ? Icon::PLAY : Icon::MUSIC,
-                                    [song] { attached = Attachment{"song", song.id, song.name, song.artists}; }));
+                            items.push_back(MusicMenus::coverItem(label, song.cover, Icon::MUSIC, [song] {
+                                attached = Attachment{"song", song.id, song.name, song.artists};
+                            }));
                         }
                         return items;
                     },
@@ -539,9 +540,10 @@ namespace FollowPage {
             float boxX = x + Dialog::PAD;
             float boxW = w - Dialog::PAD * 2.0f;
             float boxY = y + Dialog::HEADER;
-            UiRender::roundRect(boxX, boxY, boxW, BOX_H, 8.0f, UiTheme::surfaceRaised());
+            UiRender::roundRect(boxX, boxY, boxW, BOX_H, Dialog::FIELD_RADIUS, UiTheme::surfaceRaised());
             if (UiInput::isFocused(INPUT)) {
-                UiRender::outline(boxX, boxY, boxW, BOX_H, 8.0f, UiTheme::border(UiTheme::outlineSoft()));
+                UiRender::outline(boxX, boxY, boxW, BOX_H, Dialog::FIELD_RADIUS,
+                                  UiTheme::border(UiTheme::outlineSoft()));
             }
             TextArea::draw(INPUT, boxX + 4.0f, boxY + 6.0f, boxW - 8.0f, BOX_H - 12.0f, "一起聊聊音乐吧",
                            Events::MAX_LENGTH, blocked, false);
@@ -560,19 +562,13 @@ namespace FollowPage {
                                UiWidgets::TEXT_SMALL);
             float musicX = emojiButtonX + TOOL_HIT + 6.0f;
             musicTool(musicX, toolY, std::max(0.0f, boxX + boxW - counterW - 16.0f - musicX), blocked);
+            Dialog::fit(toolY + TOOL_HIT);
             std::string text = Ui::trim(UiInput::get(INPUT));
             bool posting = Events::feed().posting;
-            bool ready = !posting && (!text.empty() || attached.has_value());
-            const std::string send = posting ? "发布中" : "发布";
-            float sendW = Dialog::buttonWidth("发布中");
-            float savedAlpha = UiRender::alphaMul;
-            if (!ready) {
-                UiRender::alphaMul = savedAlpha * 0.45f;
-            }
-            bool pressed = ::Page::button("follow#publish#send", send, x + w - Dialog::PAD - sendW,
-                                          y + h - Dialog::FOOTER, sendW, true, !ready || blocked, 0, Dialog::BUTTON_H);
-            UiRender::alphaMul = savedAlpha;
-            if (pressed && ready) {
+            bool ready = !text.empty() || attached.has_value();
+            int pressed =
+                    Dialog::footer(x, y, w, h, {{"follow#publish#send", "发布", true, !ready || blocked, posting}});
+            if (pressed == 0 && ready && !posting) {
                 std::string type = attached ? attached->type : std::string("noresource");
                 std::int64_t resource = attached ? attached->id : 0;
                 Events::share(type, resource, text, [](bool ok) {

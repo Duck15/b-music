@@ -40,19 +40,12 @@ namespace LoginDialog {
         const char* const EMAIL = "login#email";
         const char* const EMAIL_PASSWORD = "login#emailPassword";
         constexpr float WIDTH = 360.0f;
-        constexpr float PAD = Dialog::PAD;
-        constexpr float FIELD = 30.0f;
-        constexpr float GAP = 10.0f;
-        constexpr float NOTE = 18.0f;
-        constexpr float LABEL = 18.0f;
-        constexpr float LABEL_GAP = 6.0f;
-        constexpr float LINK_H = 18.0f;
+        constexpr float LINK_GAP = 6.0f;
         constexpr float QR_BOX = 112.0f;
         constexpr float SIDE_GAP = 32.0f;
         constexpr float NAME_GAP = 6.0f;
         constexpr float NAME_H = 22.0f;
         constexpr float SMS_W = 104.0f;
-        constexpr float BUTTON_GAP = 16.0f;
         constexpr float AVATAR = 36.0f;
 
         enum Mode { MODE_QR, MODE_PHONE, MODE_EMAIL, MODE_COUNT };
@@ -175,14 +168,14 @@ namespace LoginDialog {
 
         bool textLink(const std::string& text, float x, float y, bool blocked) {
             float w = UiFont::width(text, UiFont::MEDIUM, UiWidgets::TEXT_SMALL);
-            bool over = !blocked && NewUi::hit(x, y, w, LINK_H);
+            bool over = !blocked && NewUi::hit(x, y, w, Dialog::NOTE_H);
             uint32_t color = over ? UiTheme::textSecondary() : UiTheme::textMuted();
-            UiRender::textY(text, x, y, LINK_H, color, UiFont::MEDIUM, UiWidgets::TEXT_SMALL);
-            UiRender::hLine(x, x + w, y + LINK_H * 0.5f + 6.0f, color);
+            UiRender::textY(text, x, y, Dialog::NOTE_H, color, UiFont::MEDIUM, UiWidgets::TEXT_SMALL);
+            UiRender::hLine(x, x + w, y + Dialog::NOTE_H * 0.5f + 6.0f, color);
             if (over) {
                 UiCursor::hand();
             }
-            return !blocked && NewUi::click(x, y, w, LINK_H);
+            return !blocked && NewUi::click(x, y, w, Dialog::NOTE_H);
         }
 
         void segments(float cx, float y, bool blocked) {
@@ -310,119 +303,96 @@ namespace LoginDialog {
             }
         }
 
-        float qrBody(float cx, float cy, bool draw) {
+        float qrBody(float cx, float cy) {
             const Login::QrState& qr = Login::qr();
             const Login::LocalAccount& local = Login::localAccount();
-            if (draw) {
-                Page::centredText(qrHint(qr.stage, local.found), cx, cy, NOTE, UiTheme::textSecondary(),
-                                  UiWidgets::TEXT_CONTROL);
-            }
-            cy += NOTE + 16.0f;
-            if (draw) {
-                float split = UiState::motion("login#local", local.found ? 1.0f : 0.0f, 14.0f);
-                float pairW = QR_BOX * 2.0f + SIDE_GAP;
-                float rowY = UiRender::snapLayout(cy);
-                float qrX = UiRender::snapLayout(UiRender::lerp(cx - QR_BOX * 0.5f, cx - pairW * 0.5f, split));
-                qrCode(qr, qrX, rowY);
-                if (split > 0.01f) {
-                    float savedAlpha = UiRender::alphaMul;
-                    UiRender::alphaMul = savedAlpha * split;
-                    localCard(local, UiRender::snapLayout(cx + pairW * 0.5f - QR_BOX), rowY, split > 0.99f);
-                    UiRender::alphaMul = savedAlpha;
-                }
+            Page::centredText(qrHint(qr.stage, local.found), cx, cy, Dialog::NOTE_H, UiTheme::textSecondary(),
+                              UiWidgets::TEXT_CONTROL);
+            cy += Dialog::NOTE_H + Dialog::SPACE;
+            float split = UiState::motion("login#local", local.found ? 1.0f : 0.0f, 14.0f);
+            float pairW = QR_BOX * 2.0f + SIDE_GAP;
+            float rowY = UiRender::snapLayout(cy);
+            float qrX = UiRender::snapLayout(UiRender::lerp(cx - QR_BOX * 0.5f, cx - pairW * 0.5f, split));
+            qrCode(qr, qrX, rowY);
+            if (split > 0.01f) {
+                float savedAlpha = UiRender::alphaMul;
+                UiRender::alphaMul = savedAlpha * split;
+                localCard(local, UiRender::snapLayout(cx + pairW * 0.5f - QR_BOX), rowY, split > 0.99f);
+                UiRender::alphaMul = savedAlpha;
             }
             return cy + QR_BOX + NAME_GAP + NAME_H;
         }
 
         void fieldBox(const std::shared_ptr<TextBinding>& value, float x, float y, float w, bool blocked) {
             TextFieldWidget widget(value);
-            widget.box(x, y, w, FIELD).radius(7.0f).bounds(x, y, w, FIELD).block(blocked);
+            widget.box(x, y, w, Dialog::FIELD_H)
+                    .radius(Dialog::FIELD_RADIUS)
+                    .bounds(x, y, w, Dialog::FIELD_H)
+                    .block(blocked);
             widget.paint();
         }
 
-        float formBody(float left, float width, float cy, bool draw, bool working) {
-            auto label = [&](const std::string& text) {
-                if (draw) {
-                    UiRender::textY(text, left, cy, LABEL, UiTheme::textSecondary(), UiFont::MEDIUM,
-                                    UiWidgets::TEXT_SMALL);
-                }
-                cy += LABEL + LABEL_GAP;
-            };
+        float formBody(float left, float width, float cy, bool working) {
             if (mode == MODE_EMAIL) {
-                label("邮箱");
-                if (draw) {
-                    fieldBox(bindingOf(EMAIL), left, cy, width, working);
-                }
-                cy += FIELD + GAP;
-                label("密码");
-                if (draw) {
-                    fieldBox(bindingOf(EMAIL_PASSWORD), left, cy, width, working);
-                }
-                return cy + FIELD;
+                Dialog::label("邮箱", left, cy);
+                cy += Dialog::LABEL_H;
+                fieldBox(bindingOf(EMAIL), left, cy, width, working);
+                cy += Dialog::FIELD_H + Dialog::SPACE;
+                Dialog::label("密码", left, cy);
+                cy += Dialog::LABEL_H;
+                fieldBox(bindingOf(EMAIL_PASSWORD), left, cy, width, working);
+                return cy + Dialog::FIELD_H;
             }
-            label("手机号");
-            if (draw) {
-                fieldBox(bindingOf(PHONE), left, cy, width, working);
-            }
-            cy += FIELD + GAP;
-            label(captchaMode ? "验证码" : "密码");
-            if (draw) {
-                if (captchaMode) {
-                    fieldBox(bindingOf(CAPTCHA), left, cy, width - SMS_W - 8.0f, working);
-                    int wait = Login::smsCooldown();
-                    std::string text = Login::sending() ? std::string("正在发送")
-                            : wait > 0                  ? std::to_string(wait) + " 秒后重发"
-                                                        : std::string("获取验证码");
-                    if (Page::button("login#sms", text, left + width - SMS_W, cy, SMS_W, false,
-                                     working || Login::sending() || wait > 0, 0, FIELD)) {
-                        std::string number = Ui::trim(live(PHONE, phone));
-                        if (number.empty()) {
-                            Login::report("请输入手机号");
-                            focusNext = PHONE;
-                        } else {
-                            Login::sendSms(number);
-                            focusNext = CAPTCHA;
-                        }
+            Dialog::label("手机号", left, cy);
+            cy += Dialog::LABEL_H;
+            fieldBox(bindingOf(PHONE), left, cy, width, working);
+            cy += Dialog::FIELD_H + Dialog::SPACE;
+            Dialog::label(captchaMode ? "验证码" : "密码", left, cy);
+            cy += Dialog::LABEL_H;
+            if (captchaMode) {
+                fieldBox(bindingOf(CAPTCHA), left, cy, width - SMS_W - Dialog::BUTTON_GAP, working);
+                int wait = Login::smsCooldown();
+                std::string text = wait > 0 ? std::to_string(wait) + " 秒后重发" : std::string("获取验证码");
+                float buttonY = cy + (Dialog::FIELD_H - Dialog::BUTTON_H) * 0.5f;
+                if (Dialog::button("login#sms", text, left + width - SMS_W, buttonY, SMS_W, false, working || wait > 0,
+                                   Login::sending())) {
+                    std::string number = Ui::trim(live(PHONE, phone));
+                    if (number.empty()) {
+                        Login::report("请输入手机号");
+                        focusNext = PHONE;
+                    } else {
+                        Login::sendSms(number);
+                        focusNext = CAPTCHA;
                     }
-                } else {
-                    fieldBox(bindingOf(PASSWORD), left, cy, width, working);
                 }
+            } else {
+                fieldBox(bindingOf(PASSWORD), left, cy, width, working);
             }
-            cy += FIELD + GAP;
-            if (draw && textLink(captchaMode ? "使用密码登录" : "使用验证码登录", left, cy, working)) {
+            cy += Dialog::FIELD_H + LINK_GAP;
+            if (textLink(captchaMode ? "使用密码登录" : "使用验证码登录", left, cy, working)) {
                 UiSound::request(UiSound::TICK);
                 NewUi::cancelTextEdit();
                 captchaMode = !captchaMode;
                 Login::clearProblem();
                 focusNext = captchaMode ? CAPTCHA : PASSWORD;
             }
-            return cy + LINK_H;
+            return cy + Dialog::NOTE_H;
         }
 
-        void busyLabel(const std::string& text, float x, float y, float w) {
-            float textW = UiFont::width(text, UiFont::MEDIUM, UiWidgets::TEXT_CONTROL);
-            float start = x + (w - (12.0f + 8.0f + textW)) * 0.5f;
-            Page::spinner(start + 6.0f, y + FIELD * 0.5f, 6.0f, UiTheme::onAccent());
-            UiRender::textY(text, start + 20.0f, y, FIELD, UiTheme::onAccent(), UiFont::MEDIUM,
-                            UiWidgets::TEXT_CONTROL);
-        }
-
-        float layout(float x, float y, float w, bool draw) {
+        int layout(float x, float y, float w, float h) {
             bool working = Login::busy();
-            float left = x + PAD;
-            float width = w - 2.0f * PAD;
+            float left = x + Dialog::PAD;
+            float width = w - Dialog::PAD * 2.0f;
             float cx = x + w * 0.5f;
             float cy = y + Dialog::HEADER;
-            if (draw) {
-                segments(cx, cy, working);
-            }
-            cy += Segments::HEIGHT + 18.0f;
+            segments(cx, cy, working);
+            cy += Segments::HEIGHT + Dialog::SPACE;
             if (mode == MODE_QR) {
-                cy = qrBody(cx, cy, draw);
+                cy = qrBody(cx, cy);
             } else {
-                cy = formBody(left, width, cy, draw, working);
+                cy = formBody(left, width, cy, working);
             }
-            if (draw && !focusNext.empty() && NewUi::textEditing.empty()) {
+            if (!focusNext.empty() && NewUi::textEditing.empty()) {
                 std::string next = focusNext;
                 focusNext.clear();
                 if (mode != MODE_QR) {
@@ -431,35 +401,27 @@ namespace LoginDialog {
             }
             const std::string& problem = Login::problem();
             if (!problem.empty() && !(mode == MODE_QR && Login::qr().stage == Login::QrStage::Failed)) {
-                cy += GAP;
-                if (draw) {
+                cy += Dialog::SPACE;
+                if (mode == MODE_QR) {
                     std::string text = UiFont::fitEnd(problem, UiFont::MEDIUM, UiWidgets::TEXT_SMALL, width);
-                    if (mode == MODE_QR) {
-                        Page::centredText(text, cx, cy, NOTE, UiTheme::danger(), UiWidgets::TEXT_SMALL);
-                    } else {
-                        UiRender::textY(text, left, cy, NOTE, UiTheme::danger(), UiFont::MEDIUM, UiWidgets::TEXT_SMALL);
-                    }
+                    Page::centredText(text, cx, cy, Dialog::NOTE_H, UiTheme::danger(), UiWidgets::TEXT_SMALL);
+                } else {
+                    Dialog::note(problem, left, cy, width, true);
                 }
-                cy += NOTE;
+                cy += Dialog::NOTE_H;
             }
-            if (mode != MODE_QR) {
-                cy += BUTTON_GAP;
-                if (draw) {
-                    if (Page::button("login#submit", working ? std::string() : std::string("登录"), left, cy, width,
-                                     true, working, 0, FIELD)) {
-                        submit();
-                    }
-                    if (working) {
-                        busyLabel("正在登录", left, cy, width);
-                    }
-                }
-                cy += FIELD;
+            if (mode == MODE_QR) {
+                Dialog::fit(cy, false);
+                return -1;
             }
-            return cy + PAD;
+            Dialog::fit(cy);
+            return Dialog::footer(x, y, w, h,
+                                  {{"login#cancel", "取消"}, {"login#submit", "登录", true, false, working}});
         }
 
         float heightOf() {
-            return layout(0.0f, 0.0f, WIDTH, false);
+            return Dialog::HEADER + Segments::HEIGHT + Dialog::SPACE + Dialog::NOTE_H + Dialog::SPACE + QR_BOX +
+                    NAME_GAP + NAME_H + Dialog::PAD;
         }
 
         void body(float x, float y, float w, float h) {
@@ -471,19 +433,24 @@ namespace LoginDialog {
                 submitRequested = false;
                 submit();
             }
-            Dialog::resize(DIALOG, WIDTH, UiState::motion("login#height", heightOf(), 18.0f));
             if (Dialog::header(DIALOG, "登录网易云音乐", x, y, w)) {
                 return;
             }
             UiRender::scissor(x, y, w, h);
-            layout(x, y, w, true);
+            int pressed = layout(x, y, w, h);
             UiRender::unscissor();
+            if (pressed == 0) {
+                Dialog::close();
+                return;
+            }
+            if (pressed == 1) {
+                submit();
+            }
         }
     }
 
     void open() {
         submitRequested = false;
-        UiState::remove("login#height");
         Dialog::open(DIALOG, WIDTH, heightOf(), body, [] {
             Login::stopQr();
             Login::clearProblem();

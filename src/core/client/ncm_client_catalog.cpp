@@ -788,9 +788,12 @@ Result<CommentItem> CloudMusicClient::add_comment(CommentResourceType type,
 
 Result<bool> CloudMusicClient::delete_comment(CommentResourceType type,
                                               std::int64_t resource_id,
-                                              std::int64_t comment_id) {
+                                              std::int64_t comment_id,
+                                              std::string_view thread_id) {
   nlohmann::json data;
-  data["threadId"] = make_comment_thread_id(type, resource_id);
+  data["threadId"] = thread_id.empty()
+                         ? make_comment_thread_id(type, resource_id)
+                         : std::string(thread_id);
   data["commentId"] = comment_id;
 
   const auto opts =

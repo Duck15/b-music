@@ -11,7 +11,6 @@
 #include "ui/imgui/panel/UiInput.h"
 #include "ui/imgui/panel/UiRender.h"
 #include "ui/imgui/panel/UiSound.h"
-#include "ui/imgui/panel/UiState.h"
 #include "ui/imgui/panel/UiTheme.h"
 #include "ui/imgui/panel/UiWidgets.h"
 #include "ui/imgui/screens/music/MusicRows.h"
@@ -39,14 +38,10 @@ namespace ProfileDialog {
         const char* const DIALOG = "profile";
         const char* const NICKNAME = "profile#nickname";
         const char* const SIGNATURE = "profile#signature";
-        constexpr float WIDTH = 440.0f;
-        constexpr float PAD = Dialog::PAD;
-        constexpr float FIELD = 30.0f;
-        constexpr float ROW = 42.0f;
+        constexpr float WIDTH = 420.0f;
         constexpr float LABEL_W = 52.0f;
         constexpr float AVATAR = 56.0f;
-        constexpr float AVATAR_ROW = 72.0f;
-        constexpr float NOTE = 20.0f;
+        constexpr float AVATAR_GAP = 16.0f;
         constexpr float GAP = 8.0f;
         constexpr int FIRST_YEAR = 1920;
         constexpr std::int64_t DAY_MS = 86400000;
@@ -188,7 +183,7 @@ namespace ProfileDialog {
         void select(const std::string& id, const std::shared_ptr<Choice>& choice, float x, float y, float w,
                     bool blocked) {
             SelectWidget widget(id, choice);
-            widget.bounds(x, y, w, FIELD).block(blocked);
+            widget.bounds(x, y, w, Page::FIELD_H).block(blocked);
             widget.paint();
         }
 
@@ -211,47 +206,36 @@ namespace ProfileDialog {
                                   });
         }
 
-        float cropLayout(float x, float y, float w, float h, bool draw) {
-            float left = x + PAD;
-            float width = w - PAD * 2.0f;
-            float cy = y + Dialog::HEADER - 8.0f;
-            if (draw) {
-                AvatarCrop::draw(left, cy, width, false);
+        void cropBody(float x, float y, float w, float h) {
+            float cy = y + Dialog::HEADER;
+            AvatarCrop::draw(x + Dialog::PAD, cy, w - Dialog::PAD * 2.0f, false);
+            Dialog::fit(cy + AvatarCrop::height());
+            bool ready = AvatarCrop::ready() && !Profile::uploading();
+            int pressed = Dialog::footer(x, y, w, h,
+                                         {{"profile#crop#cancel", "取消"}, {"profile#crop#ok", "确定", true, !ready}});
+            if (pressed == 0) {
+                AvatarCrop::close();
+                return;
             }
-            cy += AvatarCrop::height() + 20.0f;
-            if (draw) {
-                float buttonY = y + h - Dialog::FOOTER;
-                float confirmW = Dialog::buttonWidth("确定");
-                float cancelW = Dialog::buttonWidth("取消");
-                if (Page::button("profile#crop#cancel", "取消", left + width - confirmW - 8.0f - cancelW, buttonY,
-                                 cancelW, false, false, 0, Dialog::BUTTON_H)) {
-                    AvatarCrop::close();
-                    return cy + Dialog::FOOTER;
-                }
-                if (Page::button("profile#crop#ok", "确定", left + width - confirmW, buttonY, confirmW, true,
-                                 !AvatarCrop::ready() || Profile::uploading(), 0, Dialog::BUTTON_H)) {
-                    AvatarCrop::Selection picked = AvatarCrop::selection();
-                    AvatarCrop::close();
-                    Profile::uploadAvatar(picked.image, picked.x, picked.y, picked.side, uploaded);
-                }
+            if (pressed == 1) {
+                AvatarCrop::Selection picked = AvatarCrop::selection();
+                AvatarCrop::close();
+                Profile::uploadAvatar(picked.image, picked.x, picked.y, picked.side, uploaded);
             }
-            return cy + Dialog::FOOTER;
         }
 
         void avatarRow(float left, float y, bool blocked) {
             const Account::Profile& profile = Account::profile();
-            float avatarY = y + (AVATAR_ROW - AVATAR) * 0.5f;
-            MusicRows::cover(profile.avatar, left, avatarY, AVATAR, AVATAR * 0.5f, Icon::USER);
+            MusicRows::cover(profile.avatar, left, y, AVATAR, AVATAR * 0.5f, Icon::USER);
             bool uploading = Profile::uploading();
             if (uploading) {
-                UiRender::circle(left + AVATAR * 0.5f, avatarY + AVATAR * 0.5f, AVATAR * 0.5f,
+                UiRender::circle(left + AVATAR * 0.5f, y + AVATAR * 0.5f, AVATAR * 0.5f,
                                  (UiTheme::surface() & 0x00FFFFFFu) | 0xB0000000u);
-                Page::spinner(left + AVATAR * 0.5f, avatarY + AVATAR * 0.5f, 9.0f, UiTheme::accent());
+                Page::spinner(left + AVATAR * 0.5f, y + AVATAR * 0.5f, 9.0f, UiTheme::accent());
             }
-            std::string text = uploading ? "正在上传" : "更换头像";
-            float w = Page::buttonWidth(text, Icon::IMAGE);
-            if (Page::button("profile#avatar", text, left + AVATAR + 16.0f, y + (AVATAR_ROW - FIELD) * 0.5f, w, false,
-                             blocked || uploading, Icon::IMAGE, FIELD)) {
+            float w = Dialog::buttonWidth("更换头像", Icon::IMAGE);
+            if (Dialog::button("profile#avatar", "更换头像", left + AVATAR + AVATAR_GAP,
+                               y + (AVATAR - Dialog::BUTTON_H) * 0.5f, w, false, blocked, uploading, Icon::IMAGE)) {
                 pickAvatar();
             }
         }
@@ -377,102 +361,73 @@ namespace ProfileDialog {
             });
         }
 
-        float layout(float x, float y, float w, float h, bool draw) {
-            if (AvatarCrop::active()) {
-                return cropLayout(x, y, w, h, draw);
-            }
+        void formBody(float x, float y, float w, float h) {
             bool saving = Profile::saving();
             bool blocked = !seeded || saving;
-            float left = x + PAD;
-            float width = w - PAD * 2.0f;
+            float left = x + Dialog::PAD;
+            float width = w - Dialog::PAD * 2.0f;
             float controlX = left + LABEL_W;
             float controlW = width - LABEL_W;
-            float cy = y + Dialog::HEADER - 8.0f;
-            if (draw) {
-                avatarRow(left, cy, blocked);
+            float cy = y + Dialog::HEADER;
+            avatarRow(left, cy, blocked);
+            cy += AVATAR + Dialog::SPACE;
+            label("昵称", left, cy, Dialog::FIELD_H);
+            TextFieldWidget nickname(field(NICKNAME, &draft.nickname, 30));
+            nickname.box(controlX, cy, controlW, Dialog::FIELD_H)
+                    .radius(Dialog::FIELD_RADIUS)
+                    .bounds(controlX, cy, controlW, Dialog::FIELD_H)
+                    .block(blocked);
+            nickname.paint();
+            cy += Dialog::FIELD_H + GAP;
+            label("介绍", left, cy, Dialog::FIELD_H);
+            TextFieldWidget signature(field(SIGNATURE, &draft.signature, 300));
+            signature.box(controlX, cy, controlW, Dialog::FIELD_H)
+                    .radius(Dialog::FIELD_RADIUS)
+                    .bounds(controlX, cy, controlW, Dialog::FIELD_H)
+                    .block(blocked);
+            signature.paint();
+            cy += Dialog::FIELD_H + GAP;
+            label("性别", left, cy, Dialog::ROW_H);
+            std::vector<Segments::Item> items = {
+                    {0, "保密", 0, 0, std::string()}, {1, "男", 0, 0, std::string()}, {2, "女", 0, 0, std::string()}};
+            int next = Segments::draw("profile#gender", draft.gender, items, controlX,
+                                      cy + (Dialog::ROW_H - Segments::HEIGHT) * 0.5f, blocked);
+            if (next != draft.gender) {
+                draft.gender = next;
+                problem.clear();
             }
-            cy += AVATAR_ROW + 4.0f;
-            float fieldY = (ROW - FIELD) * 0.5f;
-            if (draw) {
-                label("昵称", left, cy, ROW);
-                TextFieldWidget widget(field(NICKNAME, &draft.nickname, 30));
-                widget.box(controlX, cy + fieldY, controlW, FIELD)
-                        .radius(7.0f)
-                        .bounds(controlX, cy + fieldY, controlW, FIELD)
-                        .block(blocked);
-                widget.paint();
+            cy += Dialog::ROW_H;
+            float selectY = (Dialog::ROW_H - Page::FIELD_H) * 0.5f;
+            label("生日", left, cy, Dialog::ROW_H);
+            birthdayRow(controlX, cy + selectY, controlW, blocked);
+            cy += Dialog::ROW_H;
+            label("地区", left, cy, Dialog::ROW_H);
+            regionRow(controlX, cy + selectY, controlW, blocked);
+            cy += Dialog::ROW_H;
+            std::string shown = problem;
+            if (shown.empty() && !seeded) {
+                shown = Users::get(Account::profile().userId).problem;
             }
-            cy += ROW;
-            if (draw) {
-                label("介绍", left, cy, ROW);
-                TextFieldWidget widget(field(SIGNATURE, &draft.signature, 300));
-                widget.box(controlX, cy + fieldY, controlW, FIELD)
-                        .radius(7.0f)
-                        .bounds(controlX, cy + fieldY, controlW, FIELD)
-                        .block(blocked);
-                widget.paint();
+            if (!shown.empty()) {
+                Dialog::note(shown, left, cy, width, true);
+                cy += Dialog::NOTE_H;
             }
-            cy += ROW;
-            if (draw) {
-                label("性别", left, cy, ROW);
-                std::vector<Segments::Item> items = {{0, "保密", 0, 0, std::string()},
-                                                     {1, "男", 0, 0, std::string()},
-                                                     {2, "女", 0, 0, std::string()}};
-                int next = Segments::draw("profile#gender", draft.gender, items, controlX,
-                                          cy + (ROW - Segments::HEIGHT) * 0.5f, blocked);
-                if (next != draft.gender) {
-                    draft.gender = next;
-                    problem.clear();
-                }
+            Dialog::fit(cy);
+            int pressed = Dialog::footer(
+                    x, y, w, h,
+                    {{"profile#cancel", "取消", false, saving}, {"profile#save", "保存", true, !seeded, saving}});
+            if (pressed == 0) {
+                Dialog::close();
+                return;
             }
-            cy += ROW;
-            if (draw) {
-                label("生日", left, cy, ROW);
-                birthdayRow(controlX, cy + fieldY, controlW, blocked);
+            if (pressed == 1) {
+                save();
             }
-            cy += ROW;
-            if (draw) {
-                label("地区", left, cy, ROW);
-                regionRow(controlX, cy + fieldY, controlW, blocked);
-            }
-            cy += ROW;
-            if (!problem.empty()) {
-                if (draw) {
-                    std::string text = UiFont::fitEnd(problem, UiFont::MEDIUM, UiWidgets::TEXT_SMALL, width);
-                    UiRender::textY(text, left, cy + 4.0f, NOTE, UiTheme::danger(), UiFont::MEDIUM,
-                                    UiWidgets::TEXT_SMALL);
-                }
-                cy += NOTE + 4.0f;
-            }
-            cy += 16.0f;
-            if (draw) {
-                float buttonY = y + h - Dialog::FOOTER;
-                std::string confirm = saving ? "正在保存" : "保存";
-                float saveW = Dialog::buttonWidth(confirm);
-                float cancelW = Dialog::buttonWidth("取消");
-                if (Page::button("profile#cancel", "取消", left + width - saveW - 8.0f - cancelW, buttonY, cancelW,
-                                 false, saving, 0, Dialog::BUTTON_H)) {
-                    Dialog::close();
-                    return cy + Dialog::FOOTER;
-                }
-                if (Page::button("profile#save", confirm, left + width - saveW, buttonY, saveW, true, blocked, 0,
-                                 Dialog::BUTTON_H)) {
-                    save();
-                }
-                if (!seeded) {
-                    const Users::Detail& detail = Users::get(Account::profile().userId);
-                    float midY = y + Dialog::HEADER + AVATAR_ROW + ROW * 2.5f;
-                    if (!detail.problem.empty()) {
-                        Page::centredText(detail.problem, x + w * 0.5f, midY - 10.0f, NOTE, UiTheme::danger(),
-                                          UiWidgets::TEXT_SMALL);
-                    }
-                }
-            }
-            return cy + Dialog::FOOTER;
         }
 
         float heightOf() {
-            return layout(0.0f, 0.0f, WIDTH, 0.0f, false);
+            return Dialog::HEADER + AVATAR + Dialog::SPACE + (Dialog::FIELD_H + GAP) * 2.0f + Dialog::ROW_H * 3.0f +
+                    Dialog::GAP + Dialog::FOOTER;
         }
 
         void body(float x, float y, float w, float h) {
@@ -481,12 +436,15 @@ namespace ProfileDialog {
                 return;
             }
             seed();
-            Dialog::resize(DIALOG, WIDTH, UiState::motion("profile#height", heightOf(), 18.0f));
             if (Dialog::header(DIALOG, AvatarCrop::active() ? "裁剪头像" : "个人信息设置", x, y, w)) {
                 return;
             }
             UiRender::scissor(x, y, w, h);
-            layout(x, y, w, h, true);
+            if (AvatarCrop::active()) {
+                cropBody(x, y, w, h);
+            } else {
+                formBody(x, y, w, h);
+            }
             UiRender::unscissor();
         }
     }
@@ -501,7 +459,6 @@ namespace ProfileDialog {
         Users::open(Account::profile().userId);
         Profile::regions();
         AvatarCrop::close();
-        UiState::remove("profile#height");
         Dialog::open(DIALOG, WIDTH, heightOf(), body, [] {
             NewUi::cancelTextEdit();
             AvatarCrop::close();

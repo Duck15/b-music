@@ -31,20 +31,19 @@ namespace Account {
         }
 
         Membership membershipOf(const b_music_base_ncm::VipInfoResult& info) {
-            if (info.now <= 0 || !info.redplus.expire_time) {
+            if (info.now <= 0) {
                 return Membership::Unknown;
             }
-            if (*info.redplus.expire_time > info.now) {
+            auto active = [&info](const b_music_base_ncm::VipPackageInfo& entry) {
+                return entry.expire_time && *entry.expire_time > info.now;
+            };
+            if (active(info.redplus)) {
                 return Membership::Svip;
             }
-            if (!info.associator.expire_time) {
-                return Membership::Unknown;
-            }
-            if (*info.associator.expire_time > info.now) {
+            if (active(info.associator)) {
                 return Membership::Vip;
             }
-            bool package = info.music_package.expire_time && *info.music_package.expire_time > info.now;
-            return package ? Membership::Package : Membership::Free;
+            return active(info.music_package) ? Membership::Package : Membership::Free;
         }
 
         std::int64_t expireOf(const b_music_base_ncm::VipInfoResult& info, Membership membership) {

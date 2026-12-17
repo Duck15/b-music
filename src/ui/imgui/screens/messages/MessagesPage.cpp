@@ -1,4 +1,5 @@
 #include "ui/imgui/screens/messages/MessagesPage.h"
+#include "ui/imgui/screens/messages/NoticeFeed.h"
 #include "app/music/Account.h"
 #include "app/music/Messages.h"
 #include "app/music/MusicSearch.h"
@@ -21,6 +22,7 @@
 #include "ui/imgui/screens/music/MusicRows.h"
 #include "ui/imgui/screens/shell/MainWindow.h"
 #include "ui/imgui/screens/shell/Page.h"
+#include "ui/imgui/screens/shell/Segments.h"
 #include "ui/imgui/widget/InputWidget.h"
 
 #include "imgui.h"
@@ -85,6 +87,7 @@ namespace MessagesPage {
 
         std::int64_t selected = 0;
         bool focusedLast = false;
+        int box = 0;
 
         struct Layout {
             bool stamp = false;
@@ -663,6 +666,7 @@ namespace MessagesPage {
         if (selected != user) {
             UiInput::set(INPUT, "");
         }
+        box = 0;
         selected = user;
         view = View();
         Messages::open(user, nickname, picture);
@@ -678,9 +682,27 @@ namespace MessagesPage {
         float width = right - left;
         float top = Page::top();
         float bottom = MainWindow::contentBottom() - MainWindow::contentInset() - 12.0f;
-        UiRender::textLine("私信", left, top, TITLE_H, UiTheme::textPrimary(), UiFont::BOLD, TITLE_SIZE);
+        UiRender::textLine("消息", left, top, TITLE_H, UiTheme::textPrimary(), UiFont::BOLD, TITLE_SIZE);
         float paneTop = top + TITLE_H + TITLE_GAP;
         float paneH = std::max(120.0f, bottom - paneTop);
+        const Messages::Counts& counts = Messages::counts();
+        std::vector<Segments::Item> tabs = {{0, "私信", Icon::MESSAGE, (size_t) counts.messages},
+                                            {1, "评论", Icon::COMMENTS, (size_t) counts.comments},
+                                            {2, "提及我", Icon::AT_SIGN, (size_t) counts.mentions},
+                                            {3, "通知", Icon::BELL, (size_t) counts.notices}};
+        float tabsX = left + UiFont::width("消息", UiFont::BOLD, TITLE_SIZE) + 20.0f;
+        int picked = Segments::draw("messages", box, tabs, tabsX, top + (TITLE_H - Segments::HEIGHT) * 0.5f, false,
+                                    std::max(0.0f, right - tabsX));
+        if (picked != box) {
+            box = picked;
+            if (box > 0 && tabs[(size_t) box].count > 0) {
+                Messages::refreshFeed((Messages::Box) (box - 1));
+            }
+        }
+        if (box > 0) {
+            NoticeFeed::draw((Messages::Box) (box - 1), left, paneTop, width, paneTop + paneH);
+            return;
+        }
         float listW = listWidth(width);
         splitter(left + listW, paneTop, paneH, width);
         listW = listWidth(width);

@@ -5,6 +5,7 @@
 #include <core/lyric/lyric.hpp>
 #include <core/unblock/unblock.hpp>
 
+#include <algorithm>
 #include <charconv>
 #include <unordered_map>
 
@@ -748,6 +749,67 @@ CloudMusicClient::get_song_wiki_summary(std::int64_t song_id) {
             if (!t.empty()) {
               b.descriptions.push_back(t);
             }
+          }
+        }
+      }
+      if (blk.contains("creatives") && blk["creatives"].is_array()) {
+        for (const auto &cr : blk["creatives"]) {
+          if (!cr.is_object()) {
+            continue;
+          }
+          SongWikiEntry entry{};
+          entry.kind = j_str(cr, "creativeType");
+          auto add = [&entry](const std::string &value) {
+            if (!value.empty() &&
+                std::find(entry.values.begin(), entry.values.end(), value) ==
+                    entry.values.end()) {
+              entry.values.push_back(value);
+            }
+          };
+          if (cr.contains("uiElement") && cr["uiElement"].is_object()) {
+            const auto &cu = cr["uiElement"];
+            if (cu.contains("mainTitle") && cu["mainTitle"].is_object()) {
+              entry.title = j_str(cu["mainTitle"], "title");
+            }
+            if (cu.contains("textLinks") && cu["textLinks"].is_array()) {
+              for (const auto &tl : cu["textLinks"]) {
+                add(j_str(tl, "text"));
+              }
+            }
+          }
+          if (cr.contains("resources") && cr["resources"].is_array()) {
+            for (const auto &rs : cr["resources"]) {
+              if (!rs.is_object() || !rs.contains("uiElement") ||
+                  !rs["uiElement"].is_object()) {
+                continue;
+              }
+              const auto &ru = rs["uiElement"];
+              std::string value;
+              if (ru.contains("mainTitle") && ru["mainTitle"].is_object()) {
+                value = j_str(ru["mainTitle"], "title");
+              }
+              if (ru.contains("subTitles") && ru["subTitles"].is_array()) {
+                for (const auto &st : ru["subTitles"]) {
+                  const std::string sub = j_str(st, "title");
+                  if (!sub.empty()) {
+                    value += value.empty() ? sub : " " + sub;
+                  }
+                }
+              }
+              if (value.empty() && ru.contains("images") &&
+                  ru["images"].is_array()) {
+                for (const auto &im : ru["images"]) {
+                  value = j_str(im, "title");
+                  if (!value.empty()) {
+                    break;
+                  }
+                }
+              }
+              add(value);
+            }
+          }
+          if (!entry.title.empty() && !entry.values.empty()) {
+            b.entries.push_back(std::move(entry));
           }
         }
       }

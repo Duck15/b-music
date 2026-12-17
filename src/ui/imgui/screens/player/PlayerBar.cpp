@@ -19,6 +19,7 @@
 #include "ui/imgui/screens/shell/SvgIcon.h"
 
 #include "ui/imgui/menu/MenuItem.h"
+#include "ui/imgui/menu/MenuItems.h"
 #include "ui/imgui/panel/NewUi.h"
 #include "ui/imgui/panel/UiCommon.h"
 #include "ui/imgui/panel/UiCursor.h"
@@ -51,8 +52,8 @@ namespace PlayerBar {
         constexpr float BLUR = 28.0f;
         constexpr float TINT_MIX = 0.42f;
         constexpr float DOCK_MIX = 0.3f;
-        constexpr float HEART_BOX = 24.0f;
-        constexpr float HEART_GAP = 18.0f;
+        constexpr float TOOL_STEP = HIT + 8.0f;
+        constexpr float BADGE_SPACE = 6.0f;
         constexpr int GLASS_ALPHA = 158;
         constexpr float BAND = 3.0f;
         constexpr float BAND_HOVER = 5.0f;
@@ -61,6 +62,8 @@ namespace PlayerBar {
         constexpr float LINE_HOVER = 4.0f;
         constexpr float CENTER_Y = (HEIGHT - BAND) * 0.5f;
         const char* const QUALITY_MENU = "player#quality";
+        const char* const SPEED_MENU = "player#speedMenu";
+        constexpr double SPEEDS[] = {0.5, 0.75, 1.0, 1.25, 1.5, 2.0};
 
         struct Drag {
             bool active = false;
@@ -200,6 +203,49 @@ namespace PlayerBar {
             NewUi::openMenuAbove(QUALITY_MENU, items, right, bottom, 150.0f);
         }
 
+        std::string speedLabel(double speed) {
+            char text[16];
+            if (std::fabs(speed * 10.0 - std::round(speed * 10.0)) < 1e-6) {
+                std::snprintf(text, sizeof(text), "%.1fx", speed);
+            } else {
+                std::snprintf(text, sizeof(text), "%.2fx", speed);
+            }
+            return text;
+        }
+
+        void speedMenu(float right, float bottom) {
+            MenuItems items;
+            double current = Player::speed();
+            for (double value : SPEEDS) {
+                bool on = std::fabs(current - value) < 1e-6;
+                items.push_back(ActionMenuItem::make(speedLabel(value), on ? Icon::CHECK : 0,
+                                                     [value] { Player::setSpeed(value); }));
+            }
+            NewUi::openMenuAbove(SPEED_MENU, items, right, bottom, 120.0f);
+        }
+
+        float stepFor(const std::string& count) {
+            float reach = MusicRows::badgeReach(count, ICON_SIZE);
+            if (reach <= 0.0f) {
+                return TOOL_STEP;
+            }
+            return std::max(TOOL_STEP, std::ceil(reach + BADGE_SPACE + ICON_SIZE * 1.15f * 0.5f));
+        }
+
+        bool normalSpeed() {
+            return std::fabs(Player::speed() - 1.0) < 1e-6;
+        }
+
+        void speedButton(float x, float cy, bool blocked) {
+            bool open = NewUi::menuOwner == SPEED_MENU;
+            std::string count = normalSpeed() ? std::string() : speedLabel(Player::speed());
+            if (MusicRows::badgeButton("player#speed", (int) SvgIcon::Shape::Gauge, "倍速播放", count, x, cy, ICON_SIZE,
+                                       open ? UiTheme::textPrimary() : UiTheme::textMuted(), UiTheme::textPrimary(),
+                                       blocked)) {
+                speedMenu(x + HIT * 0.5f, cy - HIT * 0.5f - 4.0f);
+            }
+        }
+
         void left(const MusicSearch::Song& song, float x, float cy, float limit, bool blocked) {
             MusicRows::CoverBox box =
                     MusicRows::cover(song.cover, x, cy - COVER * 0.5f, COVER, COVER_RADIUS, Icon::MUSIC);
@@ -308,7 +354,7 @@ namespace PlayerBar {
 
         void right(const MusicSearch::Song& song, float start, float end, float cy, bool blocked) {
             float volumeX = volumeButton(end, cy, blocked);
-            float qualityX = volumeX - HIT - 4.0f;
+            float qualityX = volumeX - TOOL_STEP;
             std::string label = Player::level().empty() ? Player::qualityName(Player::quality()) : Player::level();
             bool menuOpen = NewUi::menuOwner == QUALITY_MENU;
             if (MusicRows::shapeButton("player#quality", (int) SvgIcon::Shape::Quality, "音质：" + label, qualityX, cy,
@@ -316,7 +362,12 @@ namespace PlayerBar {
                                        UiTheme::textPrimary(), blocked)) {
                 qualityMenu(qualityX + HIT * 0.5f, cy - HIT * 0.5f - 4.0f);
             }
-            float togetherX = qualityX - HIT - 4.0f;
+            float speedX = qualityX - stepFor(normalSpeed() ? std::string() : speedLabel(Player::speed()));
+            speedButton(speedX, cy, blocked);
+            float togetherX = speedX - TOOL_STEP;
+            if (togetherX - HIT * 0.5f < start) {
+                return;
+            }
             TogetherPanel::setAnchor(togetherX, cy - HIT * 0.5f - 4.0f);
             bool together = Together::active();
             bool togetherLit = together || TogetherPanel::isOpen();
@@ -335,7 +386,10 @@ namespace PlayerBar {
             }
             float lyricsX = togetherX;
             if (DesktopLyrics::supported()) {
-                lyricsX = togetherX - HIT - 4.0f;
+                lyricsX = togetherX - TOOL_STEP;
+                if (lyricsX - HIT * 0.5f < start) {
+                    return;
+                }
                 bool desktop = DesktopLyrics::enabled();
                 if (MusicRows::shapeButton("player#desktopLyrics", (int) SvgIcon::Shape::Captions,
                                            desktop ? "关闭桌面歌词" : "打开桌面歌词", lyricsX, cy, ICON_SIZE,
@@ -344,25 +398,28 @@ namespace PlayerBar {
                     DesktopLyrics::setEnabled(!desktop);
                 }
             }
-            float commentX = lyricsX - HEART_BOX * 0.5f - HEART_GAP - ICON_SIZE * 1.15f * 0.5f;
-            float heartX = commentX - HEART_BOX - HEART_GAP;
-            if (song.id <= 0 || heartX - HIT * 0.5f < start) {
+            if (song.id <= 0) {
                 return;
             }
-            if (MusicRows::commentButton("player#comment", commentX, cy, HEART_BOX / 1.15f, blocked,
-                                         Comments::countLabel(Comments::Kind::Song, song.id))) {
+            std::string comments = Comments::countLabel(Comments::Kind::Song, song.id);
+            std::string likes = Player::likes();
+            float commentX = lyricsX - stepFor(comments);
+            float heartX = commentX - stepFor(likes);
+            if (heartX - HIT * 0.5f < start) {
+                return;
+            }
+            if (MusicRows::commentButton("player#comment", commentX, cy, ICON_SIZE, blocked, comments)) {
                 MainWindow::showSong(song);
             }
             bool liked = Library::likes(song.id);
-            if (MusicRows::heartButton("player#like", liked, heartX, cy, HEART_BOX / 1.15f, blocked, std::string(),
-                                       Player::likes())) {
+            if (MusicRows::heartButton("player#like", liked, heartX, cy, ICON_SIZE, blocked, std::string(), likes)) {
                 if (!Account::signedIn()) {
                     LoginDialog::open();
                 } else {
                     Library::like(song.id, !liked, song.name);
                 }
             }
-            float dislikeX = heartX - HEART_BOX - HEART_GAP;
+            float dislikeX = heartX - TOOL_STEP;
             if (Player::mode() == Player::Mode::Roam && dislikeX - HIT * 0.5f >= start &&
                 MusicRows::shapeButton("player#dislike", (int) SvgIcon::Shape::ThumbsDown, "不喜欢这首", dislikeX, cy,
                                        ICON_SIZE, UiTheme::textMuted(), UiTheme::textPrimary(), blocked)) {

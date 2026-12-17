@@ -9,7 +9,6 @@
 #include "ui/imgui/panel/UiTheme.h"
 #include "ui/imgui/panel/UiWidgets.h"
 #include "ui/imgui/screens/shell/Dialog.h"
-#include "ui/imgui/screens/shell/Page.h"
 #include "ui/imgui/screens/theme/ThemeAssets.h"
 #include "ui/imgui/screens/theme/ThemePreview.h"
 #include "ui/imgui/screens/theme/ThemeRuntime.h"
@@ -37,8 +36,9 @@ namespace ThemeImport {
         constexpr std::uint64_t MAX_TOTAL = (std::uint64_t) 64 << 20;
         constexpr std::uint64_t MAX_TEXT = (std::uint64_t) 1 << 20;
         constexpr std::uint64_t MAX_SOUND = (std::uint64_t) 1 << 20;
-        constexpr float DIALOG_W = 400.0f;
-        constexpr float DIALOG_H = Dialog::HEADER + 22.0f + 22.0f + Dialog::FOOTER;
+        constexpr float DIALOG_W = 360.0f;
+        constexpr float LINE_H = 22.0f;
+        constexpr float DIALOG_H = Dialog::HEADER + LINE_H + Dialog::GAP + Dialog::FOOTER;
         const char* const ALLOWED[] = {".json", ".js",  ".png",  ".jpg", ".jpeg", ".ttf",
                                        ".otf",  ".ttc", ".glsl", ".txt", ".wav"};
         const char* const TEXTS[] = {".json", ".js", ".glsl", ".txt"};
@@ -269,15 +269,15 @@ namespace ThemeImport {
             const Staged& theme = conflicts.front();
             float left = x + Dialog::PAD;
             float width = w - Dialog::PAD * 2.0f;
+            float cy = y + Dialog::HEADER;
             std::string line = UiFont::fitEnd("主题 " + theme.name + " 已存在，要替换吗？", UiFont::MEDIUM,
                                               UiWidgets::TEXT_CONTROL, width);
-            UiRender::textY(line, left, y + Dialog::HEADER, 22.0f, UiTheme::textSecondary(), UiFont::MEDIUM,
-                            UiWidgets::TEXT_CONTROL);
-            float buttonY = y + h - Dialog::FOOTER;
-            float replaceW = Dialog::buttonWidth("替换");
-            float skipW = Dialog::buttonWidth("跳过");
-            if (Page::button("theme#replace#skip", "跳过", left + width - replaceW - 8.0f - skipW, buttonY, skipW,
-                             false, false, 0, Dialog::BUTTON_H)) {
+            UiRender::textY(line, left, cy, LINE_H, UiTheme::textSecondary(), UiFont::MEDIUM, UiWidgets::TEXT_CONTROL);
+            cy += LINE_H;
+            Dialog::fit(cy);
+            int pressed =
+                    Dialog::footer(x, y, w, h, {{"theme#replace#skip", "跳过"}, {"theme#replace#ok", "替换", true}});
+            if (pressed == 0) {
                 std::error_code ec;
                 std::filesystem::remove_all(staging / theme.id, ec);
                 conflicts.erase(conflicts.begin());
@@ -285,8 +285,7 @@ namespace ThemeImport {
                 askNext();
                 return;
             }
-            if (Page::button("theme#replace#ok", "替换", left + width - replaceW, buttonY, replaceW, true, false, 0,
-                             Dialog::BUTTON_H)) {
+            if (pressed == 1) {
                 Staged chosen = theme;
                 conflicts.erase(conflicts.begin());
                 install(chosen, true);

@@ -13,6 +13,7 @@
 #include "ui/imgui/screens/account/LoginDialog.h"
 #include "ui/imgui/screens/comments/CommentSection.h"
 #include "ui/imgui/screens/music/MusicGrid.h"
+#include "ui/imgui/screens/music/MusicMenus.h"
 #include "ui/imgui/screens/music/MusicRows.h"
 #include "ui/imgui/screens/shell/MainWindow.h"
 #include "ui/imgui/screens/shell/Page.h"
@@ -123,6 +124,13 @@ namespace AlbumPage {
             if (Page::button("album#download", download, x + playW + BUTTON_GAP + w + BUTTON_GAP, actionsY, downloadW,
                              false, blocked || detail.tracks.empty(), Icon::DOWNLOAD, BUTTON_H)) {
                 Downloads::add(detail.tracks);
+            }
+            const std::string share = "分享";
+            float shareX = x + playW + BUTTON_GAP + w + BUTTON_GAP + downloadW + BUTTON_GAP;
+            float shareW = Page::buttonWidth(share, Icon::SHARE);
+            if (Page::button("album#share", share, shareX, actionsY, shareW, false, blocked, Icon::SHARE, BUTTON_H)) {
+                MusicMenus::share(Share::Kind::Album, detail.id, detail.name, detail.artists, detail.cover, shareX,
+                                  actionsY + BUTTON_H + 4.0f);
             }
         }
 

@@ -223,6 +223,15 @@ Result<std::string> kuwo_track(HttpClient &http, std::string_view rid) {
   const std::vector<std::pair<std::string, std::string>> headers = {
       {"User-Agent", "okhttp/3.10.0"}};
 
+  const std::string url = kuwo_build_track_url(rid, "mp3");
+  auto resp = http.raw_request(HttpMethod::Get, url, {}, headers, false);
+  if (resp && resp->status_code == 200) {
+    const std::string direct = extract_url_token(resp->body);
+    if (is_valid_kuwo_audio_url(direct)) {
+      return direct;
+    }
+  }
+
   const std::string v3_url =
       "https://antiserver.kuwo.cn/anti.s?type=convert_url3&br=320kmp3&rid=" +
       std::string(rid);
@@ -235,15 +244,6 @@ Result<std::string> kuwo_track(HttpClient &http, std::string_view rid) {
       if (is_valid_kuwo_audio_url(resolved)) {
         return resolved;
       }
-    }
-  }
-
-  const std::string url = kuwo_build_track_url(rid, "mp3");
-  auto resp = http.raw_request(HttpMethod::Get, url, {}, headers, false);
-  if (resp && resp->status_code == 200) {
-    const std::string direct = extract_url_token(resp->body);
-    if (is_valid_kuwo_audio_url(direct)) {
-      return direct;
     }
   }
 

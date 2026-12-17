@@ -123,6 +123,27 @@ namespace Comments {
             return found == thread->floors.end() ? nullptr : &found->second;
         }
 
+        std::string threadFor(Kind kind, std::int64_t id, std::int64_t comment) {
+            std::string fallback = threadOf(kind, id);
+            Thread* thread = find(kind, id);
+            if (thread == nullptr || comment <= 0) {
+                return fallback;
+            }
+            for (const Comment& item : thread->items) {
+                if (item.id == comment) {
+                    return item.thread.empty() ? fallback : item.thread;
+                }
+            }
+            for (const auto& [parent, floor] : thread->floors) {
+                for (const Comment& item : floor.items) {
+                    if (item.id == comment) {
+                        return item.thread.empty() ? threadFor(kind, id, parent) : item.thread;
+                    }
+                }
+            }
+            return fallback;
+        }
+
         Comment convert(const b_music_base_ncm::CommentItem& item, std::int64_t parent) {
             Comment comment;
             comment.id = item.comment_id;
@@ -136,10 +157,12 @@ namespace Comments {
             comment.likes = item.liked_count;
             comment.liked = item.liked;
             comment.replies = item.reply_count;
+            comment.thread = item.thread_id;
             bool nested = item.be_replied_comment_id > 0 && item.be_replied_comment_id != parent &&
                     item.be_replied_comment_id != item.parent_comment_id;
             if (parent > 0 && nested) {
                 comment.replyTo = item.be_replied_user.nickname;
+                comment.target = item.be_replied_comment_id;
             }
             return comment;
         }
@@ -255,7 +278,7 @@ namespace Comments {
         std::int64_t cursor = floor->cursor;
         int serial = generation;
         MusicApi::request<b_music_base_ncm::FloorCommentResult>(
-                [kind, id, parent, cursor, thread = threadOf(kind, id)](MusicApi::Client& client) {
+                [kind, id, parent, cursor, thread = threadFor(kind, id, parent)](MusicApi::Client& client) {
                     return client.get_floor_comments(resource(kind), id, parent, FLOOR_PAGE, cursor, thread);
                 },
                 [kind, id, parent, cursor, serial](MusicApi::Result<b_music_base_ncm::FloorCommentResult> result) {
@@ -274,7 +297,8 @@ namespace Comments {
                             floor->items.push_back(convert(item, parent));
                         }
                     }
-                    floor->total = std::max(result->total_count, (int) floor->items.size());
+                    floor->total = std::max(result->total_count > 0 ? result->total_count : floor->total,
+                                            (int) floor->items.size());
                     floor->cursor = result->next_time;
                     floor->more = result->has_more && !result->comments.empty() && result->next_time > 0;
                 });
@@ -284,7 +308,7 @@ namespace Comments {
         apply(kind, id, comment, on);
         int serial = generation;
         MusicApi::request<bool>(
-                [kind, id, comment, on, thread = threadOf(kind, id)](MusicApi::Client& client) {
+                [kind, id, comment, on, thread = threadFor(kind, id, comment)](MusicApi::Client& client) {
                     return client.like_comment(resource(kind), id, comment, on, thread);
                 },
                 [kind, id, comment, on, serial](MusicApi::Result<bool> result) {
@@ -298,6 +322,54 @@ namespace Comments {
                 });
     }
 
+    void remove(Kind kind, std::int64_t id, std::int64_t comment, std::int64_t parent) {
+        if (comment <= 0 || !MusicApi::ready()) {
+            return;
+        }
+        int serial = generation;
+        MusicApi::request<bool>(
+                [kind, id, comment, thread = threadFor(kind, id, comment)](MusicApi::Client& client) {
+                    return client.delete_comment(resource(kind), id, comment, thread);
+                },
+                [kind, id, comment, parent, serial](MusicApi::Result<bool> result) {
+                    if (!result || !*result) {
+                        Notices::add(Notices::Kind::Failed,
+                                     !result ? MusicApi::describe(result.error()) : std::string("删除失败，请稍后重试"),
+                                     3000);
+                        return;
+                    }
+                    Notices::add(Notices::Kind::Done, "已删除评论", 2000);
+                    Thread* thread = serial == generation ? find(kind, id) : nullptr;
+                    if (thread == nullptr) {
+                        return;
+                    }
+                    auto gone = [comment](const Comment& item) { return item.id == comment; };
+                    size_t before = thread->items.size();
+                    thread->items.erase(std::remove_if(thread->items.begin(), thread->items.end(), gone),
+                                        thread->items.end());
+                    bool removed = thread->items.size() != before;
+                    thread->floors.erase(comment);
+                    for (auto& [key, floor] : thread->floors) {
+                        size_t count = floor.items.size();
+                        floor.items.erase(std::remove_if(floor.items.begin(), floor.items.end(), gone),
+                                          floor.items.end());
+                        if (floor.items.size() != count) {
+                            floor.total = std::max(0, floor.total - 1);
+                        }
+                    }
+                    if (parent > 0) {
+                        for (Comment& item : thread->items) {
+                            if (item.id == parent) {
+                                item.replies = std::max(0, item.replies - 1);
+                            }
+                        }
+                    }
+                    if (removed) {
+                        thread->total = std::max(0, thread->total - 1);
+                    }
+                });
+    }
+
     void post(Kind kind, std::int64_t id, const std::string& content, std::int64_t replyTo, std::int64_t parent,
               std::function<void(bool)> done) {
         Thread* thread = find(kind, id);
@@ -307,7 +379,8 @@ namespace Comments {
         thread->posting = true;
         int serial = generation;
         MusicApi::request<b_music_base_ncm::CommentItem>(
-                [kind, id, content, replyTo, thread = threadOf(kind, id)](MusicApi::Client& client) {
+                [kind, id, content, replyTo,
+                 thread = threadFor(kind, id, parent > 0 ? parent : replyTo)](MusicApi::Client& client) {
                     return client.add_comment(resource(kind), id, content, replyTo, thread);
                 },
                 [kind, id, content, replyTo, parent, serial,
@@ -345,6 +418,9 @@ namespace Comments {
                             thread->items.insert(thread->items.begin(), std::move(comment));
                             thread->total++;
                         } else {
+                            if (replyTo != parent) {
+                                comment.target = replyTo;
+                            }
                             if (replyTo != parent && comment.replyTo.empty()) {
                                 for (const Comment& item : thread->floors[parent].items) {
                                     if (item.id == replyTo) {

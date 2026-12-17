@@ -12,6 +12,7 @@
 #include "ui/imgui/panel/UiCursor.h"
 #include "ui/imgui/panel/UiWidgets.h"
 #include "ui/imgui/screens/music/MusicGrid.h"
+#include "ui/imgui/screens/music/MusicMenus.h"
 #include "ui/imgui/screens/music/MusicRows.h"
 #include "ui/imgui/menu/MenuItems.h"
 #include "ui/imgui/panel/NewUi.h"
@@ -283,10 +284,10 @@ namespace ShelfPages {
         std::vector<MusicRows::Row> items;
         for (const Shelf::Stored& stored : cloud.items) {
             songs.push_back(stored.song);
-            MusicRows::Row row = MusicRows::songRow(stored.song);
+            MusicRows::Row row = MusicRows::songRow(stored.song, MusicMenus::CLOUD);
             row.key = "cloud#" + row.key;
             row.stat = amount(stored.size);
-            std::int64_t song = stored.song.id;
+            std::int64_t song = stored.cloudId;
             row.remove = [song](float x, float y) {
                 NewUi::openMenu(
                         "cloud#remove",
@@ -364,8 +365,6 @@ namespace ShelfPages {
     namespace {
         constexpr const char* FOLDER_DIALOG = "local#folders";
         constexpr float FOLDER_W = 420.0f;
-        constexpr float FOLDER_ROW = 36.0f;
-        constexpr float FOLDER_GAP = 4.0f;
         constexpr float CHECK_SIZE = 16.0f;
 
         std::vector<LocalMusic::Folder> pendingFolders;
@@ -373,7 +372,7 @@ namespace ShelfPages {
         int localRevision = -1;
 
         float folderHeight() {
-            return Dialog::HEADER + FOLDER_GAP + (float) pendingFolders.size() * FOLDER_ROW + 20.0f + Dialog::FOOTER;
+            return Dialog::HEADER + (float) pendingFolders.size() * Dialog::ROW_H + Dialog::GAP + Dialog::FOOTER;
         }
 
         void checkBox(float x, float cy, bool checked, float lit) {
@@ -390,27 +389,26 @@ namespace ShelfPages {
         void folderRow(size_t index, float x, float y, float w) {
             LocalMusic::Folder& folder = pendingFolders[index];
             std::string id = "local#folder#" + std::to_string(index);
-            float cy = y + FOLDER_ROW * 0.5f;
+            float cy = y + Dialog::ROW_H * 0.5f;
             float removeX = x + w - 10.0f;
             bool overRemove = folder.custom && NewUi::hit(removeX - 14.0f, cy - 14.0f, 28.0f, 28.0f);
-            bool hovered = !overRemove && NewUi::hit(x, y, w, FOLDER_ROW);
+            bool hovered = !overRemove && NewUi::hit(x, y, w, Dialog::ROW_H);
             float lit = UiState::motion(id + "#hover", hovered ? 1.0f : 0.0f, 20.0f);
             checkBox(x, cy, folder.checked, lit);
             float textX = x + CHECK_SIZE + 12.0f;
             float room = std::max(0.0f, (folder.custom ? removeX - 20.0f : x + w) - textX);
             UiRender::textLine(UiFont::fitEnd(folder.label, UiFont::MEDIUM, UiWidgets::TEXT_CONTROL, room), textX, y,
-                               FOLDER_ROW, UiRender::mix(UiTheme::textSecondary(), UiTheme::textPrimary(), lit),
+                               Dialog::ROW_H, UiRender::mix(UiTheme::textSecondary(), UiTheme::textPrimary(), lit),
                                UiFont::MEDIUM, UiWidgets::TEXT_CONTROL);
             if (folder.custom &&
                 MusicRows::glyphButton(id + "#remove", Icon::CLOSE, "移除", removeX, cy, 11.0f, UiTheme::textFaint(),
                                        UiTheme::textPrimary(), true, false)) {
                 pendingFolders.erase(pendingFolders.begin() + (std::ptrdiff_t) index);
-                Dialog::resize(FOLDER_DIALOG, FOLDER_W, folderHeight());
                 return;
             }
             if (hovered) {
                 UiCursor::hand();
-                if (NewUi::click(x, y, w, FOLDER_ROW)) {
+                if (NewUi::click(x, y, w, Dialog::ROW_H)) {
                     UiSound::request(UiSound::TICK);
                     folder.checked = !folder.checked;
                 }
@@ -427,9 +425,6 @@ namespace ShelfPages {
                     pendingFolders.push_back(std::move(folder));
                 }
             }
-            if (Dialog::isOpen(FOLDER_DIALOG)) {
-                Dialog::resize(FOLDER_DIALOG, FOLDER_W, folderHeight());
-            }
         }
 
         void folderBody(float x, float y, float w, float h) {
@@ -438,19 +433,18 @@ namespace ShelfPages {
             }
             float left = x + Dialog::PAD;
             float width = w - Dialog::PAD * 2.0f;
+            float cy = y + Dialog::HEADER;
             for (size_t i = 0; i < pendingFolders.size(); i++) {
-                folderRow(i, left, y + Dialog::HEADER + FOLDER_GAP + (float) i * FOLDER_ROW, width);
+                folderRow(i, left, cy, width);
+                cy += Dialog::ROW_H;
             }
-            float buttonY = y + h - Dialog::FOOTER;
+            Dialog::fit(cy);
             const std::string add = "添加文件夹";
-            if (Page::button("local#folders#add", add, left, buttonY, Dialog::buttonWidth(add, Icon::FOLDER_PLUS),
-                             false, false, Icon::FOLDER_PLUS, Dialog::BUTTON_H)) {
+            if (Dialog::button("local#folders#add", add, left, Dialog::footerTop(y, h),
+                               Dialog::buttonWidth(add, Icon::FOLDER_PLUS), false, false, false, Icon::FOLDER_PLUS)) {
                 FileDialog::openFolder("选择要扫描的文件夹", addFolders);
             }
-            const std::string confirm = "确认";
-            float confirmW = Dialog::buttonWidth(confirm);
-            if (Page::button("local#folders#confirm", confirm, left + width - confirmW, buttonY, confirmW, true, false,
-                             0, Dialog::BUTTON_H)) {
+            if (Dialog::footer(x, y, w, h, {{"local#folders#confirm", "确认", true}}) == 0) {
                 LocalMusic::apply(pendingFolders);
                 localRevision = -1;
                 Dialog::close();

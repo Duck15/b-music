@@ -8,6 +8,7 @@
 #include "ui/imgui/screens/account/LoginDialog.h"
 #include "ui/imgui/screens/comments/CommentSection.h"
 #include "ui/imgui/screens/music/MusicGrid.h"
+#include "ui/imgui/screens/music/MusicMenus.h"
 #include "ui/imgui/screens/music/MusicRows.h"
 #include "ui/imgui/screens/shell/MainWindow.h"
 #include "ui/imgui/screens/shell/Page.h"
@@ -194,6 +195,13 @@ namespace PlaylistPage {
             if (Page::button("playlist#download", download, cursor, y, downloadW, false,
                              blocked || detail.tracks.empty(), Icon::DOWNLOAD, BUTTON_H)) {
                 Downloads::add(detail.tracks);
+            }
+            cursor += downloadW + BUTTON_GAP;
+            const std::string share = "分享";
+            float shareW = Page::buttonWidth(share, Icon::SHARE);
+            if (Page::button("playlist#share", share, cursor, y, shareW, false, blocked, Icon::SHARE, BUTTON_H)) {
+                MusicMenus::share(Share::Kind::Playlist, detail.id, detail.name, detail.creator, detail.cover, cursor,
+                                  y + BUTTON_H + 4.0f);
             }
         }
 
@@ -386,14 +394,105 @@ namespace PlaylistPage {
             return listH + (footer ? STATUS_H : END_GAP);
         }
 
+        struct TrackDrag {
+            std::int64_t playlist = 0;
+            int press = -1;
+            float pressY = 0.0f;
+            bool active = false;
+            int from = -1;
+            float grab = 0.0f;
+        };
+
+        constexpr float DRAG_START = 6.0f;
+        TrackDrag trackDrag;
+
+        bool reorderable(const Playlists::Detail& detail, const std::vector<int>* hits) {
+            if (hits != nullptr || !Account::signedIn() || detail.tracks.size() < 2) {
+                return false;
+            }
+            return detail.id == Library::liked() || Library::owns(detail.id) ||
+                    detail.creatorId == Account::profile().userId;
+        }
+
+        bool dragTracks(const Playlists::Detail& detail, float left, float width, float y, float top, float bottom,
+                        bool blocked) {
+            int count = (int) detail.tracks.size();
+            if (trackDrag.playlist != detail.id) {
+                trackDrag = TrackDrag();
+                trackDrag.playlist = detail.id;
+            }
+            if (!trackDrag.active) {
+                if (!blocked && NewUi::pendingClick && !NewUi::clickConsumed && NewUi::mouseY >= top &&
+                    NewUi::mouseY <= bottom) {
+                    int index = (int) std::floor((NewUi::mouseY - y) / MusicRows::ROW_H);
+                    if (index >= 0 && index < count &&
+                        NewUi::hit(left, y + (float) index * MusicRows::ROW_H, width, MusicRows::ROW_H)) {
+                        trackDrag.press = index;
+                        trackDrag.pressY = NewUi::mouseY;
+                    }
+                }
+                if (!NewUi::mouseDown && !NewUi::pendingClick) {
+                    trackDrag.press = -1;
+                }
+                if (trackDrag.press >= 0 && NewUi::mouseDown &&
+                    std::fabs(NewUi::mouseY - trackDrag.pressY) > DRAG_START) {
+                    trackDrag.active = true;
+                    trackDrag.from = std::min(trackDrag.press, count - 1);
+                    trackDrag.grab = trackDrag.pressY - (y + (float) trackDrag.from * MusicRows::ROW_H);
+                }
+                if (!trackDrag.active) {
+                    return false;
+                }
+            }
+            int from = trackDrag.from;
+            float lowest = y + (float) (count - 1) * MusicRows::ROW_H;
+            float dragY = std::clamp(NewUi::mouseY - trackDrag.grab, y, lowest);
+            int to = std::clamp((int) std::lround((dragY - y) / MusicRows::ROW_H), 0, count - 1);
+            MusicRows::card(left, y, width, MusicRows::ROW_H, count, top, bottom);
+            int first = std::max(0, (int) std::floor((top - y) / MusicRows::ROW_H) - 1);
+            int last = std::min(count - 1, (int) std::ceil((bottom - y) / MusicRows::ROW_H) + 1);
+            for (int i = first; i <= last; i++) {
+                if (i == from) {
+                    continue;
+                }
+                int slot = i;
+                if (from < to && i > from && i <= to) {
+                    slot = i - 1;
+                } else if (from > to && i >= to && i < from) {
+                    slot = i + 1;
+                }
+                MusicRows::row(MusicRows::songRow(detail.tracks[(size_t) i], detail.id), left,
+                               y + (float) slot * MusicRows::ROW_H, width, MusicRows::ROW_H, slot, count, std::string(),
+                               true);
+            }
+            UiRender::roundRect(left, dragY, width, MusicRows::ROW_H, Page::CARD_RADIUS, UiTheme::surfaceRaised());
+            UiRender::outline(left, dragY, width, MusicRows::ROW_H, Page::CARD_RADIUS,
+                              UiTheme::border(UiTheme::outlineSoft()));
+            MusicRows::row(MusicRows::songRow(detail.tracks[(size_t) from], detail.id), left, dragY, width,
+                           MusicRows::ROW_H, to, count, std::string(), true);
+            UiCursor::hand();
+            if (!NewUi::mouseDown) {
+                std::int64_t playlist = detail.id;
+                trackDrag = TrackDrag();
+                trackDrag.playlist = playlist;
+                if (to != from) {
+                    Playlists::moveTrack(playlist, (size_t) from, (size_t) to);
+                }
+            }
+            return true;
+        }
+
         void songs(const Playlists::Detail& detail, const std::vector<int>* hits, const std::string& query, float left,
                    float right, float y, float top, float bottom, bool blocked) {
             float width = right - left;
             int count = hits != nullptr ? (int) hits->size() : (int) detail.tracks.size();
             auto at = [&](int i) { return hits != nullptr ? (size_t) (*hits)[(size_t) i] : (size_t) i; };
-            MusicRows::card(left, y, width, MusicRows::ROW_H, count, top, bottom);
+            bool dragging = reorderable(detail, hits) && dragTracks(detail, left, width, y, top, bottom, blocked);
+            if (!dragging) {
+                MusicRows::card(left, y, width, MusicRows::ROW_H, count, top, bottom);
+            }
             int first = std::max(0, (int) std::floor((top - y) / MusicRows::ROW_H));
-            int last = std::min(count - 1, (int) std::ceil((bottom - y) / MusicRows::ROW_H));
+            int last = dragging ? -1 : std::min(count - 1, (int) std::ceil((bottom - y) / MusicRows::ROW_H));
             for (int i = first; i <= last; i++) {
                 if (MusicRows::row(MusicRows::songRow(detail.tracks[at(i)], detail.id), left,
                                    y + (float) i * MusicRows::ROW_H, width, MusicRows::ROW_H, i, count, query, blocked) &&

@@ -26,17 +26,16 @@ namespace FontPicker {
     namespace {
         constexpr const char* DIALOG = "fontPicker";
         constexpr const char* FIND = "fontPicker#find";
-        constexpr float WIDTH = 540.0f;
-        constexpr float FIND_H = 28.0f;
+        constexpr float WIDTH = 480.0f;
         constexpr float ROW = 30.0f;
         constexpr float LIST_H = ROW * 8.0f;
         constexpr float STYLE_W = 160.0f;
-        constexpr float GAP = 12.0f;
         constexpr float GUTTER = 12.0f;
         constexpr float RAIL = 8.0f;
         constexpr float PREVIEW_H = 68.0f;
         constexpr float PREVIEW_SIZE = 24.0f;
-        constexpr float HEIGHT = Dialog::HEADER + FIND_H + GAP + LIST_H + GAP + PREVIEW_H + 20.0f + Dialog::FOOTER;
+        constexpr float HEIGHT = Dialog::HEADER + Dialog::FIELD_H + Dialog::SPACE + LIST_H + Dialog::SPACE + PREVIEW_H +
+                Dialog::GAP + Dialog::FOOTER;
         constexpr int FIND_LIMIT = 40;
         constexpr int SCROLL_HEFT = 600;
         constexpr int MOTION_HEFT = 500;
@@ -156,19 +155,21 @@ namespace FontPicker {
 
         void findField(float x, float y, float w) {
             bool focused = UiInput::isFocused(FIND);
-            bool hovered = NewUi::hit(x, y, w, FIND_H);
-            UiRender::roundRect(x, y, w, FIND_H, 8.0f, UiTheme::surfaceRaised());
+            bool hovered = NewUi::hit(x, y, w, Dialog::FIELD_H);
+            UiRender::roundRect(x, y, w, Dialog::FIELD_H, Dialog::FIELD_RADIUS, UiTheme::surfaceRaised());
             if (focused) {
-                UiRender::outline(x, y, w, FIND_H, 8.0f, UiTheme::accent());
+                UiRender::outline(x, y, w, Dialog::FIELD_H, Dialog::FIELD_RADIUS, UiTheme::accent());
             } else if (hovered) {
-                UiRender::outline(x, y, w, FIND_H, 8.0f, UiTheme::border(UiTheme::outlineSoft()));
+                UiRender::outline(x, y, w, Dialog::FIELD_H, Dialog::FIELD_RADIUS,
+                                  UiTheme::border(UiTheme::outlineSoft()));
             }
-            UiWidgets::icon(Ui::glyph(Icon::SEARCH), x + 16.0f, y + FIND_H * 0.5f, UiTheme::textMuted(), 12.0f);
+            UiWidgets::icon(Ui::glyph(Icon::SEARCH), x + 16.0f, y + Dialog::FIELD_H * 0.5f, UiTheme::textMuted(),
+                            12.0f);
             InputWidget input(FIND);
             input.area(x + 30.0f, std::max(20.0f, w - 40.0f), UiWidgets::TEXT_CONTROL, 14.0f)
                     .limit(FIND_LIMIT)
                     .hint("搜索字体")
-                    .bounds(x, y, w - 6.0f, FIND_H);
+                    .bounds(x, y, w - 6.0f, Dialog::FIELD_H);
             input.paint();
         }
 
@@ -258,7 +259,7 @@ namespace FontPicker {
             float width = w - Dialog::PAD * 2.0f;
             float top = y + Dialog::HEADER;
             findField(left, top, width);
-            float listY = top + FIND_H + GAP;
+            float listY = top + Dialog::FIELD_H + Dialog::SPACE;
             if (!FontCatalog::ready()) {
                 UiState::keepAnimating();
                 Page::spinner(left + width * 0.5f, listY + LIST_H * 0.5f - 14.0f, 9.0f, UiTheme::textMuted());
@@ -274,8 +275,8 @@ namespace FontPicker {
                 UiRender::rect(left + familyW + GUTTER, listY, 1.0f, LIST_H, UiTheme::divider());
                 styles(left + width - STYLE_W, listY, STYLE_W);
             }
-            float previewY = listY + LIST_H + GAP;
-            UiRender::roundRect(left, previewY, width, PREVIEW_H, 8.0f, UiTheme::surfaceSunken());
+            float previewY = listY + LIST_H + Dialog::SPACE;
+            UiRender::roundRect(left, previewY, width, PREVIEW_H, Dialog::FIELD_RADIUS, UiTheme::surfaceSunken());
             int family = UiFont::PREVIEW;
             if (picked.file.empty()) {
                 family = slot == UiFont::LYRIC_SCROLL ? UiFont::STRONG : UiFont::SERIF;
@@ -284,19 +285,15 @@ namespace FontPicker {
             float sampleW = UiFont::width(sample, family, PREVIEW_SIZE);
             UiRender::textLine(sample, left + (width - sampleW) * 0.5f, previewY, PREVIEW_H, UiTheme::textPrimary(),
                                family, PREVIEW_SIZE);
-            float buttonY = y + h - Dialog::FOOTER;
-            const std::string confirm = "确定";
-            const std::string cancel = "取消";
-            float confirmW = Dialog::buttonWidth(confirm);
-            float cancelW = Dialog::buttonWidth(cancel);
-            if (Page::button("fontPicker#confirm", confirm, left + width - confirmW, buttonY, confirmW, true, false, 0,
-                             Dialog::BUTTON_H)) {
+            Dialog::fit(previewY + PREVIEW_H);
+            int pressed =
+                    Dialog::footer(x, y, w, h, {{"fontPicker#cancel", "取消"}, {"fontPicker#confirm", "确定", true}});
+            if (pressed == 1) {
                 LyricFonts::set(slot, picked);
                 Dialog::close();
                 return;
             }
-            if (Page::button("fontPicker#cancel", cancel, left + width - confirmW - 8.0f - cancelW, buttonY, cancelW,
-                             false, false, 0, Dialog::BUTTON_H)) {
+            if (pressed == 0) {
                 Dialog::close();
             }
         }

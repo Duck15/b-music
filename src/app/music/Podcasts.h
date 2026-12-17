@@ -34,6 +34,15 @@ namespace Podcasts {
         std::int64_t listeners = 0;
         int serial = 0;
         MusicSearch::Song song;
+        std::string radio;
+        std::int64_t radioId = 0;
+    };
+
+    struct Voices {
+        std::vector<Program> items;
+        bool loading = false;
+        bool loaded = false;
+        std::string problem;
     };
 
     struct Section {
@@ -76,6 +85,8 @@ namespace Podcasts {
     };
 
     const Discover& discover();
+    const Voices& voices();
+    void playVoice(size_t index);
     void refreshDiscover();
     const Listing& category(std::int64_t id);
     void moreCategory(std::int64_t id);

@@ -58,6 +58,7 @@ namespace Playlists {
     struct Tag {
         std::string name;
         int group = 0;
+        bool hot = false;
     };
 
     struct Catalogue {
@@ -81,6 +82,7 @@ namespace Playlists {
     void tracks(std::int64_t id, std::function<void(const std::vector<MusicSearch::Song>&)> done);
     void addTracks(std::int64_t id, const std::vector<std::int64_t>& songs);
     void removeTracks(std::int64_t id, const std::vector<std::int64_t>& songs);
+    void moveTrack(std::int64_t id, size_t from, size_t to);
     void remove(std::int64_t id);
     void clear();
 }

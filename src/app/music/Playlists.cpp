@@ -232,7 +232,7 @@ namespace Playlists {
                     tagCatalogue.groups = result->category_groups;
                     tagCatalogue.tags.clear();
                     for (const b_music_base_ncm::PlaylistCategory& category : result->categories) {
-                        tagCatalogue.tags.push_back({category.name, category.category});
+                        tagCatalogue.tags.push_back({category.name, category.category, category.hot});
                     }
                     tagCatalogue.loaded = true;
                 });
@@ -445,6 +445,53 @@ namespace Playlists {
                                           entry->trackIds.end());
                     entry->resolved -= std::min(entry->resolved, removedResolved);
                     entry->trackCount = std::max(0, entry->trackCount - (int) (before - entry->tracks.size()));
+                });
+    }
+
+    void moveTrack(std::int64_t id, size_t from, size_t to) {
+        Detail* entry = find(id);
+        if (entry == nullptr || from >= entry->tracks.size() || to >= entry->tracks.size() || from == to ||
+            !MusicApi::ready()) {
+            return;
+        }
+        std::vector<MusicSearch::Song> oldTracks = entry->tracks;
+        std::vector<std::int64_t> oldIds = entry->trackIds;
+        MusicSearch::Song moved = entry->tracks[from];
+        entry->tracks.erase(entry->tracks.begin() + (std::ptrdiff_t) from);
+        entry->tracks.insert(entry->tracks.begin() + (std::ptrdiff_t) to, moved);
+        std::vector<std::int64_t>& ids = entry->trackIds;
+        auto current = std::find(ids.begin(), ids.end(), moved.id);
+        if (current == ids.end()) {
+            entry->tracks = oldTracks;
+            return;
+        }
+        ids.erase(current);
+        size_t at = ids.size();
+        if (to + 1 < entry->tracks.size()) {
+            auto next = std::find(ids.begin(), ids.end(), entry->tracks[to + 1].id);
+            at = (size_t) (next - ids.begin());
+        } else if (to > 0) {
+            auto previous = std::find(ids.begin(), ids.end(), entry->tracks[to - 1].id);
+            at = previous == ids.end() ? ids.size() : (size_t) (previous - ids.begin()) + 1;
+        }
+        ids.insert(ids.begin() + (std::ptrdiff_t) at, moved.id);
+        std::vector<std::int64_t> order = ids;
+        int serial = generation;
+        MusicApi::request<bool>(
+                [id, order](MusicApi::Client& client) { return client.update_playlist_track_order(id, order); },
+                [id, serial, oldTracks = std::move(oldTracks),
+                 oldIds = std::move(oldIds)](MusicApi::Result<bool> result) {
+                    if (result && *result) {
+                        return;
+                    }
+                    Notices::add(Notices::Kind::Failed,
+                                 !result ? MusicApi::describe(result.error()) : std::string("调整顺序失败，请稍后重试"),
+                                 3000);
+                    Detail* entry = serial == generation ? find(id) : nullptr;
+                    if (entry != nullptr) {
+                        entry->tracks = oldTracks;
+                        entry->trackIds = oldIds;
+                    }
                 });
     }
 

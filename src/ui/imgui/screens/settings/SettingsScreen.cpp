@@ -311,6 +311,13 @@ namespace SettingsScreen {
                     blocked);
         }
 
+        void sourceRows(float y, bool blocked) {
+            Page::label("无版权歌曲使用其他音源", y);
+            toggle(
+                    "settings#unblock", [] { return Player::unblock(); }, [](bool on) { Player::setUnblock(on); }, y,
+                    blocked);
+        }
+
         void roamRows(float y, bool blocked) {
             Page::label("漫游偏好", y);
             select("settings#roamTaste",
@@ -805,7 +812,10 @@ namespace SettingsScreen {
                 case SECTION_ABOUT: AboutPage::draw(covered); break;
                 default:
                     groupPage("settings#playback", covered,
-                              {{"音质和设备", 2, outputRows}, {"效果", 3, effectRows}, {"漫游", 1, roamRows}});
+                              {{"音质和设备", 2, outputRows},
+                               {"效果", 3, effectRows},
+                               {"音源", 1, sourceRows},
+                               {"漫游", 1, roamRows}});
                     break;
             }
         }

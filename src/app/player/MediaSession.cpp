@@ -517,6 +517,7 @@ void MediaSession::seek(double seconds) {
     }
     endedFlag = false;
     drained = false;
+    seekCount++;
     seekPending = true;
     wake.notify_all();
     frameWake.notify_all();
@@ -526,6 +527,10 @@ double MediaSession::position() const {
     double value = clockBase + (double) played / rate;
     double total = length;
     return total > 0.0 ? std::min(value, total) : value;
+}
+
+std::uint64_t MediaSession::seeks() const {
+    return seekCount;
 }
 
 double MediaSession::duration() const {

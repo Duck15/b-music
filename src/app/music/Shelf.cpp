@@ -225,8 +225,8 @@ namespace Shelf {
                         return;
                     }
                     for (const b_music_base_ncm::CloudDiskSong& item : result->songs) {
-                        cloudState.items.push_back(
-                                {songOf(item), item.file_name, item.file_size, item.bitrate, item.add_time});
+                        cloudState.items.push_back({songOf(item), item.file_name, item.file_size, item.bitrate,
+                                                    item.add_time, item.song_id});
                     }
                     cloudState.count = std::max(result->count, (int) cloudState.items.size());
                     cloudState.used = result->size;
@@ -270,6 +270,34 @@ namespace Shelf {
         }
     }
 
+    void match(std::int64_t cloudId, std::int64_t target, std::function<void(bool)> done) {
+        std::int64_t uid = Account::profile().userId;
+        if (cloudId <= 0 || target <= 0 || uid <= 0 || !MusicApi::ready()) {
+            if (done) {
+                done(false);
+            }
+            return;
+        }
+        MusicApi::request<bool>(
+                [uid, cloudId, target](MusicApi::Client& client) {
+                    return client.match_cloud_disk_song(uid, cloudId, target);
+                },
+                [done](MusicApi::Result<bool> result) {
+                    bool ok = result && *result;
+                    if (ok) {
+                        Notices::add(Notices::Kind::Done, "已更新歌曲信息", 2000);
+                        refreshCloud();
+                    } else {
+                        Notices::add(Notices::Kind::Failed,
+                                     !result ? MusicApi::describe(result.error()) : std::string("匹配失败，请稍后重试"),
+                                     3000);
+                    }
+                    if (done) {
+                        done(ok);
+                    }
+                });
+    }
+
     void remove(std::int64_t song) {
         if (song <= 0 || !MusicApi::ready()) {
             return;
@@ -289,7 +317,7 @@ namespace Shelf {
                     }
                     if (serial == generation) {
                         auto found = std::find_if(cloudState.items.begin(), cloudState.items.end(),
-                                                  [song](const Stored& item) { return item.song.id == song; });
+                                                  [song](const Stored& item) { return item.cloudId == song; });
                         if (found != cloudState.items.end()) {
                             cloudState.used = std::max<std::int64_t>(0, cloudState.used - found->size);
                             cloudState.items.erase(found);

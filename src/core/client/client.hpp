@@ -261,8 +261,8 @@ public:
                                   std::int64_t reply_comment_id = 0,
                                   std::string_view thread_id = {});
   Result<bool> delete_comment(CommentResourceType type,
-                              std::int64_t resource_id,
-                              std::int64_t comment_id);
+                              std::int64_t resource_id, std::int64_t comment_id,
+                              std::string_view thread_id = {});
 
   Result<CloudDiskListResult> get_cloud_disk_songs(int limit = 50,
                                                    int offset = 0);
@@ -282,7 +282,7 @@ public:
                                               bool asc = false);
   Result<DjProgramInfo> get_dj_program_detail(std::int64_t program_id);
   Result<bool> subscribe_dj_radio(std::int64_t radio_id, bool subscribe = true);
-  Result<std::string> get_recommended_voicelists(int limit = 6);
+  Result<std::vector<DjProgramInfo>> get_recommended_voices(int limit = 6);
   Result<DjRadioListResult> get_subscribed_dj_radios(int limit = 30,
                                                      int offset = 0);
   Result<std::vector<DjCategory>> get_dj_categories();

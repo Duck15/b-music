@@ -18,6 +18,8 @@ namespace Podcasts {
         Discover discoverState;
         std::vector<Radio> hotRadios;
         Listing subscribedState;
+        Voices voiceState;
+        constexpr int VOICES = 6;
         std::unordered_map<std::int64_t, Listing> categories;
         std::unordered_map<std::int64_t, Detail> details;
         int generation = 0;
@@ -49,6 +51,8 @@ namespace Podcasts {
             program.durationMs = info.duration_ms;
             program.listeners = info.listener_count;
             program.serial = info.serial_num;
+            program.radio = radio.name.empty() ? info.radio.name : radio.name;
+            program.radioId = radio.id > 0 ? radio.id : info.radio.id;
             MusicSearch::Song song;
             if (info.main_song.song_id > 0) {
                 song = MusicSearch::songFrom(info.main_song);
@@ -290,6 +294,49 @@ namespace Podcasts {
             loadDiscover();
         }
         return discoverState;
+    }
+
+    const Voices& voices() {
+        if (!voiceState.loaded && !voiceState.loading && voiceState.problem.empty() && MusicApi::ready()) {
+            voiceState.loading = true;
+            MusicApi::request<std::vector<b_music_base_ncm::DjProgramInfo>>(
+                    [](MusicApi::Client& client) { return client.get_recommended_voices(VOICES); },
+                    [](MusicApi::Result<std::vector<b_music_base_ncm::DjProgramInfo>> result) {
+                        voiceState.loading = false;
+                        if (!result) {
+                            voiceState.problem = MusicApi::describe(result.error());
+                            return;
+                        }
+                        voiceState.items.clear();
+                        for (const b_music_base_ncm::DjProgramInfo& info : *result) {
+                            voiceState.items.push_back(programFrom(info, radioFrom(info.radio)));
+                        }
+                        voiceState.loaded = true;
+                    });
+        }
+        return voiceState;
+    }
+
+    void playVoice(size_t index) {
+        if (index >= voiceState.items.size()) {
+            return;
+        }
+        if (voiceState.items[index].song.id <= 0) {
+            playProgram(voiceState.items[index].id);
+            return;
+        }
+        std::vector<MusicSearch::Song> songs;
+        size_t start = 0;
+        for (size_t i = 0; i < voiceState.items.size(); i++) {
+            if (voiceState.items[i].song.id <= 0) {
+                continue;
+            }
+            if (i == index) {
+                start = songs.size();
+            }
+            songs.push_back(voiceState.items[i].song);
+        }
+        Player::play(songs, start);
     }
 
     void refreshDiscover() {

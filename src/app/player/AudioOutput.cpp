@@ -337,6 +337,11 @@ namespace AudioOutput {
         std::atomic<float> volume{1.0f};
         std::atomic<bool> fade{false};
         std::atomic<bool> balance{false};
+        std::atomic<double> speed{1.0};
+        std::atomic<double> mainLag{0.0};
+        Stretch mainStretch;
+        const MediaSession* stretchOwner = nullptr;
+        std::uint64_t stretchSeeks = 0;
         std::string preferredDevice;
         std::vector<DeviceEntry> deviceEntries;
         bool deviceCacheValid = false;
@@ -397,7 +402,7 @@ namespace AudioOutput {
 
         int renderLane(MediaSession& session, Lane& lane, float* target, int frames, double rate) {
             double before = lanePosition(session, lane, rate);
-            double tempo = lane.shaped ? tempoAt(lane.shape.tempo, before) : 1.0;
+            double tempo = (lane.shaped ? tempoAt(lane.shape.tempo, before) : 1.0) * speed.load();
             int got = 0;
             if (lane.stretch.active() || std::fabs(tempo - 1.0) > TEMPO_EPSILON) {
                 got = lane.stretch.render(session, target, frames, tempo, (int) rate);
@@ -682,8 +687,23 @@ namespace AudioOutput {
             int pulled = 0;
             if (session != nullptr && (wanted > 0.0f || gain > 0.0001f)) {
                 double frameRate = target->sampleRate > 0 ? (double) target->sampleRate : 48000.0;
-                pulled = layered() ? mix(*session, samples, (int) frameCount, frameRate)
-                                   : session->pull(samples, (int) frameCount);
+                if (layered()) {
+                    pulled = mix(*session, samples, (int) frameCount, frameRate);
+                    mainLag = 0.0;
+                } else {
+                    if (session != stretchOwner || session->seeks() != stretchSeeks) {
+                        mainStretch.reset();
+                        stretchOwner = session;
+                        stretchSeeks = session->seeks();
+                    }
+                    double pace = speed.load();
+                    if (mainStretch.active() || std::fabs(pace - 1.0) > TEMPO_EPSILON) {
+                        pulled = mainStretch.render(*session, samples, (int) frameCount, pace, (int) frameRate);
+                    } else {
+                        pulled = session->pull(samples, (int) frameCount);
+                    }
+                    mainLag = mainStretch.backlog() / frameRate;
+                }
             }
             AudioPulse::feed(samples, (int) frameCount, (int) target->sampleRate);
             float rate = target->sampleRate > 0 ? (float) target->sampleRate : 48000.0f;
@@ -777,6 +797,14 @@ namespace AudioOutput {
 
     int sampleRate() {
         return ready ? (int) audioDevice.sampleRate : 0;
+    }
+
+    void setSpeed(double value) {
+        speed = std::clamp(value, 0.5, 2.0);
+    }
+
+    double lag() {
+        return mainLag.load();
     }
 
     void attach(std::shared_ptr<MediaSession> session) {

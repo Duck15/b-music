@@ -23,12 +23,16 @@
 #include "ui/imgui/screens/library/ShelfPages.h"
 #include "ui/imgui/screens/messages/MessagesPage.h"
 #include "ui/imgui/screens/podcast/PodcastPages.h"
+#include "ui/imgui/screens/featured/FeaturedPage.h"
+#include "ui/imgui/screens/music/MusicRows.h"
+#include "ui/imgui/screens/playlist/CreatePlaylistDialog.h"
 #include "app/music/Messages.h"
 #include "app/music/Together.h"
 #include "ui/imgui/screens/settings/SettingsScreen.h"
 #include "app/music/MusicSearch.h"
 #include "ui/imgui/screens/mv/MvPage.h"
 #include "ui/imgui/screens/player/PlayerBar.h"
+#include "ui/imgui/screens/player/MiniPlayer.h"
 #include "ui/imgui/screens/lyrics/LyricsPage.h"
 #include "app/player/MvPlayer.h"
 #include "app/player/Player.h"
@@ -84,6 +88,8 @@ namespace MainWindow {
         constexpr float ITEM_X = 8.0f;
         constexpr float ITEM_H = 30.0f;
         constexpr float ITEM_STEP = 32.0f;
+        constexpr float DRAG_START = 6.0f;
+        constexpr const char* CREATED_GROUP = "sidebar#created";
         constexpr float ICON_CENTER = 16.0f;
         constexpr float LABEL_X = 31.0f;
         constexpr float LOGO_SIZE = 20.0f;
@@ -133,6 +139,7 @@ namespace MainWindow {
             PAGE_MESSAGES
         };
         constexpr int ACTION_ROAM = -2;
+        constexpr int ACTION_CREATE = -3;
         constexpr int PLAYLIST_PAGES = 10000;
         constexpr int DETAIL_PAGES = 1000000;
         constexpr size_t HISTORY_LIMIT = 64;
@@ -166,6 +173,7 @@ namespace MainWindow {
 
         const std::vector<Item> DISCOVER = {
                 {"nav#recommend", Icon::HOME, "推荐", PAGE_RECOMMEND, ""},
+                {"nav#featured", Icon::COMPASS, "精选", PAGE_FEATURED, ""},
                 {"nav#podcast", Icon::PODCAST, "播客", PAGE_PODCAST, ""},
                 {"nav#follow", Icon::USERS, "关注", PAGE_FOLLOW, ""},
                 {"nav#roam", Icon::ORBIT, "漫游", ACTION_ROAM, ""},
@@ -187,6 +195,14 @@ namespace MainWindow {
         float customSidebarW = 0.0f;
         bool widthLoaded = false;
         bool createdFolded = false;
+        struct SideDrag {
+            int press = -1;
+            float pressY = 0.0f;
+            bool active = false;
+            int from = -1;
+            float grab = 0.0f;
+        };
+        SideDrag sideDrag;
         bool subscribedFolded = false;
         bool resizingSidebar = false;
         bool gripMoved = false;
@@ -330,7 +346,9 @@ namespace MainWindow {
                 return all;
             }
             all.push_back({"", "", false, nullptr, MINE});
-            all.push_back({"sidebar#created", "我创建的歌单", true, &createdFolded, playlistItems(Library::created())});
+            std::vector<Item> created = playlistItems(Library::created());
+            created.push_back({"nav#create", Icon::PLUS, "新建歌单", ACTION_CREATE, ""});
+            all.push_back({CREATED_GROUP, "我创建的歌单", true, &createdFolded, std::move(created)});
             all.push_back(
                     {"sidebar#subscribed", "我收藏的歌单", true, &subscribedFolded, playlistItems(Library::subscribed())});
             return all;
@@ -445,15 +463,8 @@ namespace MainWindow {
                           TITLE_STROKE);
             int unread = previewing ? 0 : Messages::unread();
             if (unread > 0) {
-                std::string text = unread > 99 ? std::string("99+") : std::to_string(unread);
-                float size = UiWidgets::TEXT_SMALL - 2.0f;
-                float h = 14.0f;
-                float w = std::max(h, UiFont::width(text, UiFont::MEDIUM, size) + 8.0f);
-                float bx = cell.cx + cell.icon * 0.5f - 3.0f;
-                float by = cell.cy - cell.icon * 0.5f - 7.0f;
-                UiRender::roundRect(bx, by, w, h, h * 0.5f, UiTheme::danger());
-                UiRender::textLine(text, bx + w * 0.5f - UiFont::inkCenter(text, UiFont::MEDIUM, size), by, h,
-                                   0xFFFFFFFFu, UiFont::MEDIUM, size);
+                UiRender::circle(cell.cx + cell.icon * 0.5f, cell.cy - cell.icon * 0.5f + 1.0f, 3.0f,
+                                 UiTheme::danger());
             }
             if (hovered) {
                 ::Page::tooltip("私信", cell.x, cell.y, cell.box, cell.box);
@@ -497,13 +508,18 @@ namespace MainWindow {
             float arrowCy = y + SECTION_H * 0.5f;
             uint32_t arrowInk = UiRender::mix(UiTheme::textMuted(), UiTheme::textPrimary(), response);
             SvgIcon::chevron(open, arrowCx, arrowCy, SECTION_CHEVRON, arrowInk, SECTION_STROKE);
-            std::string count = std::to_string(group.items.size());
+            size_t total = group.items.size();
+            if (group.id == CREATED_GROUP && total > 0) {
+                total--;
+            }
+            std::string count = std::to_string(total);
             float countW = UiFont::width(count, UiFont::MEDIUM, SECTION_COUNT);
             float countX = arrowCx - 11.0f - countW;
+            float labelEnd = countX;
             uint32_t countInk = UiRender::mix(UiTheme::textFaint(), UiTheme::textMuted(), response);
             UiRender::textY(count, countX, y, SECTION_H, countInk, UiFont::MEDIUM, SECTION_COUNT);
             float labelX = x + 8.0f;
-            float labelRoom = std::max(0.0f, countX - labelX - 8.0f);
+            float labelRoom = std::max(0.0f, labelEnd - labelX - 8.0f);
             std::string shown = UiFont::fitEnd(group.title, UiFont::MEDIUM, SECTION_TEXT, labelRoom);
             uint32_t titleInk = UiRender::mix(UiTheme::textMuted(), UiTheme::textPrimary(), response);
             UiRender::textY(shown, labelX, y, SECTION_H, titleInk, UiFont::MEDIUM, SECTION_TEXT);
@@ -538,6 +554,8 @@ namespace MainWindow {
             if (widget.pressed) {
                 if (item.page == ACTION_ROAM) {
                     Player::roam();
+                } else if (item.page == ACTION_CREATE) {
+                    CreatePlaylistDialog::open();
                 } else {
                     navigate(item.page);
                 }
@@ -639,6 +657,26 @@ namespace MainWindow {
             }
         }
 
+        void miniButton(float x, float y) {
+            SvgIcon::Cell cell = SvgIcon::cell(x, y, BUTTON_SIZE, TITLE_ICON);
+            titleControls.push_back({cell.x, cell.y, cell.box, cell.box});
+            bool hovered = NewUi::hit(cell.x, cell.y, cell.box, cell.box);
+            float response = UiState::motion("window#mini", hovered ? 0.6f : 0.0f, 18.0f);
+            if (response > 0.001f) {
+                UiRender::roundRect(cell.x, cell.y, cell.box, cell.box, 7.0f,
+                                    UiTheme::overlay(Ui::round(16 * response)));
+            }
+            SvgIcon::draw(SvgIcon::Shape::PictureInPicture, cell.cx, cell.cy, cell.icon,
+                          UiRender::mix(UiTheme::textSecondary(), UiTheme::textPrimary(), response), false,
+                          TITLE_STROKE);
+            if (hovered) {
+                ::Page::tooltip("迷你模式", cell.x, cell.y, cell.box, cell.box);
+            }
+            if (NewUi::click(cell.x, cell.y, cell.box, cell.box)) {
+                MiniPlayer::enter();
+            }
+        }
+
         void titleButtons(float backX, float y) {
             backButton(backX, y);
             searchButton(backX + BUTTON_SIZE + SEARCH_GAP, y);
@@ -649,6 +687,7 @@ namespace MainWindow {
                 settingsX += BUTTON_SIZE + SEARCH_GAP;
             }
             settingsButton(settingsX, y);
+            miniButton(settingsX + BUTTON_SIZE + SEARCH_GAP, y);
         }
 
         void windowButtons() {
@@ -759,6 +798,68 @@ namespace MainWindow {
             sideW = UiRender::snapLayout(openSidebarWidth());
         }
 
+        bool dragCreated(const Group& group, float top, float w, bool blocked, float clipBottom) {
+            int count = (int) group.items.size() - 1;
+            if (count < 2) {
+                sideDrag = SideDrag();
+                return false;
+            }
+            if (!sideDrag.active) {
+                if (!blocked && NewUi::pendingClick && !NewUi::clickConsumed) {
+                    int index = (int) std::floor((NewUi::mouseY - top) / ITEM_STEP);
+                    if (index >= 0 && index < count && NewUi::hit(ITEM_X, top + (float) index * ITEM_STEP, w, ITEM_H)) {
+                        sideDrag.press = index;
+                        sideDrag.pressY = NewUi::mouseY;
+                    }
+                }
+                if (!NewUi::mouseDown && !NewUi::pendingClick) {
+                    sideDrag.press = -1;
+                }
+                if (sideDrag.press >= 0 && NewUi::mouseDown &&
+                    std::fabs(NewUi::mouseY - sideDrag.pressY) > DRAG_START) {
+                    sideDrag.active = true;
+                    sideDrag.from = std::min(sideDrag.press, count - 1);
+                    sideDrag.grab = sideDrag.pressY - (top + (float) sideDrag.from * ITEM_STEP);
+                }
+                if (!sideDrag.active) {
+                    return false;
+                }
+            }
+            int from = std::min(sideDrag.from, count - 1);
+            float dragY = std::clamp(NewUi::mouseY - sideDrag.grab, top, top + (float) (count - 1) * ITEM_STEP);
+            int to = std::clamp((int) std::lround((dragY - top) / ITEM_STEP), 0, count - 1);
+            for (int i = 0; i < count; i++) {
+                if (i == from) {
+                    continue;
+                }
+                int slot = i;
+                if (from < to && i > from && i <= to) {
+                    slot = i - 1;
+                } else if (from > to && i >= to && i < from) {
+                    slot = i + 1;
+                }
+                float itemY = top + (float) slot * ITEM_STEP;
+                if (itemY + ITEM_H >= LIST_TOP && itemY <= clipBottom) {
+                    navItem(group.items[(size_t) i], itemY, w, true);
+                }
+            }
+            float tailY = top + (float) count * ITEM_STEP;
+            if (tailY + ITEM_H >= LIST_TOP && tailY <= clipBottom) {
+                navItem(group.items.back(), tailY, w, true);
+            }
+            UiRender::roundRect(ITEM_X, dragY, w, ITEM_H, 7.0f, UiTheme::surfaceRaised());
+            UiRender::outline(ITEM_X, dragY, w, ITEM_H, 7.0f, UiTheme::border(UiTheme::outlineSoft()));
+            navItem(group.items[(size_t) from], dragY, w, true);
+            UiCursor::hand();
+            if (!NewUi::mouseDown) {
+                sideDrag = SideDrag();
+                if (to != from) {
+                    Library::move((size_t) from, (size_t) to);
+                }
+            }
+            return true;
+        }
+
         void sidebar() {
             UiRender::scissor(0, 0, sideW, shellHeight());
             brand();
@@ -828,8 +929,13 @@ namespace MainWindow {
                     }
                     bool itemBlocked = blocked || (animating && (open < 0.8f || !NewUi::rawHit(0.0f, y, sideW, listH)));
                     float clipBottom = animating ? std::min(listBottom, y + listH) : listBottom;
+                    bool dragged = group.id == CREATED_GROUP && !animating &&
+                            dragCreated(group, y, rowW, itemBlocked, clipBottom);
                     float itemY = y;
                     for (const Item& item : group.items) {
+                        if (dragged) {
+                            break;
+                        }
                         if (itemY + ITEM_H >= LIST_TOP && itemY <= clipBottom) {
                             navItem(item, itemY, rowW, itemBlocked);
                         }
@@ -899,6 +1005,8 @@ namespace MainWindow {
                     ShelfPages::openCollection();
                 }
                 ShelfPages::drawCollection();
+            } else if (pages.page == PAGE_FEATURED) {
+                FeaturedPage::draw();
             } else if (pages.page == PAGE_PODCAST) {
                 PodcastPages::drawDiscover();
             } else if (pages.page == PAGE_MY_PODCAST) {
@@ -1179,8 +1287,8 @@ namespace MainWindow {
     }
 
     void setSize(float width, float height, bool maximized) {
-        layoutWidth = std::max(MIN_WIDTH, width);
-        layoutHeight = std::max(MIN_HEIGHT, height);
+        layoutWidth = MiniPlayer::active() ? width : std::max(MIN_WIDTH, width);
+        layoutHeight = MiniPlayer::active() ? height : std::max(MIN_HEIGHT, height);
         layoutMaximized = maximized;
     }
 
@@ -1213,9 +1321,9 @@ namespace MainWindow {
         }
     }
 
-    void showSong(const MusicSearch::Song& song) {
+    void showSong(const MusicSearch::Song& song, bool details) {
         if (song.id > 0) {
-            SongPage::open(song);
+            SongPage::open(song, details);
             navigate(detailPage(DETAIL_SONG, song.id));
         }
     }
@@ -1377,6 +1485,9 @@ namespace MainWindow {
     }
 
     bool isDragArea(float x, float y) {
+        if (MiniPlayer::active()) {
+            return MiniPlayer::isDragArea(x, y);
+        }
         if (NewUi::popupOpen || !UiOverlays::isEmpty()) {
             return false;
         }
@@ -1485,6 +1596,11 @@ namespace MainWindow {
         Together::tick();
         UiRender::reset();
         titleControls.clear();
+        if (MiniPlayer::active()) {
+            MiniPlayer::draw(layoutWidth, layoutHeight, cornerRadius);
+            Hotkeys::frame();
+            return;
+        }
         layoutSidebar();
         if (!pageAllowed(pages.page)) {
             pages.go(PAGE_RECOMMEND);

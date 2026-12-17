@@ -26,6 +26,16 @@ namespace MusicSearch {
         int outstanding = 0;
         Results shown;
         std::string failure;
+        constexpr auto HOT_REFRESH = std::chrono::minutes(10);
+        constexpr auto RETRY = std::chrono::seconds(30);
+        constexpr int SUGGEST_LIMIT = 6;
+        std::vector<HotWord> hot;
+        bool hotLoading = false;
+        Clock::time_point hotAt;
+        std::string hintShown;
+        std::string hintReal;
+        bool hintLoading = false;
+        Clock::time_point hintAt;
 
         std::string joined(const std::vector<std::string>& names) {
             std::string out;
@@ -151,6 +161,19 @@ namespace MusicSearch {
             fetch(text, SearchType::Artist, OTHER_LIMIT, ticket);
             fetch(text, SearchType::Album, OTHER_LIMIT, ticket);
             fetch(text, SearchType::Playlist, OTHER_LIMIT, ticket);
+            MusicApi::request<std::vector<std::string>>(
+                    [text](MusicApi::Client& client) { return client.get_search_suggest(text, "mobile"); },
+                    [ticket, text](MusicApi::Result<std::vector<std::string>> result) {
+                        if (ticket != serial || !result) {
+                            return;
+                        }
+                        shown.suggestions.clear();
+                        for (const std::string& word : *result) {
+                            if (!word.empty() && word != text && shown.suggestions.size() < SUGGEST_LIMIT) {
+                                shown.suggestions.push_back(word);
+                            }
+                        }
+                    });
         }
     }
 
@@ -203,6 +226,54 @@ namespace MusicSearch {
 
     const std::string& problem() {
         return failure;
+    }
+
+    const std::vector<HotWord>& hotWords() {
+        bool due = Clock::now() - hotAt > (hot.empty() ? RETRY : HOT_REFRESH) || hotAt == Clock::time_point();
+        if (due && !hotLoading && MusicApi::ready()) {
+            hotLoading = true;
+            hotAt = Clock::now();
+            MusicApi::request<std::vector<b_music_base_ncm::HotSearchItem>>(
+                    [](MusicApi::Client& client) { return client.get_hot_search_list(); },
+                    [](MusicApi::Result<std::vector<b_music_base_ncm::HotSearchItem>> result) {
+                        hotLoading = false;
+                        hotAt = Clock::now();
+                        if (!result || result->empty()) {
+                            return;
+                        }
+                        hot.clear();
+                        for (const b_music_base_ncm::HotSearchItem& item : *result) {
+                            if (!item.search_word.empty()) {
+                                hot.push_back({item.search_word, item.content, item.icon_type != 0});
+                            }
+                        }
+                    });
+        }
+        return hot;
+    }
+
+    const std::string& hintWord() {
+        bool due = Clock::now() - hintAt > (hintReal.empty() ? RETRY : HOT_REFRESH) || hintAt == Clock::time_point();
+        if (due && !hintLoading && MusicApi::ready()) {
+            hintLoading = true;
+            hintAt = Clock::now();
+            MusicApi::request<b_music_base_ncm::DefaultSearchKeyword>(
+                    [](MusicApi::Client& client) { return client.get_default_search_keyword(); },
+                    [](MusicApi::Result<b_music_base_ncm::DefaultSearchKeyword> result) {
+                        hintLoading = false;
+                        hintAt = Clock::now();
+                        if (!result || result->code != 200 || result->real_keyword.empty()) {
+                            return;
+                        }
+                        hintReal = result->real_keyword;
+                        hintShown = result->show_keyword.empty() ? result->real_keyword : result->show_keyword;
+                    });
+        }
+        return hintShown;
+    }
+
+    const std::string& hintQuery() {
+        return hintReal;
     }
 
     namespace {

@@ -8,6 +8,7 @@
 #include "ui/imgui/screens/shell/Hotkeys.h"
 #include "ui/imgui/screens/shell/Logo.h"
 #include "ui/imgui/screens/shell/SvgIcon.h"
+#include "ui/imgui/screens/player/MiniPlayer.h"
 #include "ui/imgui/screens/shell/MainWindow.h"
 #include "ui/imgui/screens/shell/Page.h"
 #include "ui/imgui/screens/theme/ThemeAssets.h"
@@ -19,6 +20,7 @@
 #include "ui/imgui/screens/theme/ThemeShaders.h"
 #include "ui/imgui/screens/theme/ThemeSounds.h"
 #include "ui/imgui/theme/ThemeStyle.h"
+#include "app/player/MediaControls.h"
 #include "app/player/Player.h"
 #include "app/music/Checkin.h"
 #include "app/music/Together.h"
@@ -436,6 +438,7 @@ namespace ImGuiApp {
         window.imguiContext = ImGui::GetCurrentContext();
         DesktopLyrics::setHost(window.hwnd);
         Hotkeys::setHost(window.hwnd);
+        MediaControls::start(window.hwnd);
         bool shown = false;
         bool windowLight = false;
         auto lastInput = std::chrono::steady_clock::now();
@@ -451,7 +454,8 @@ namespace ImGuiApp {
         auto lastTray = std::chrono::steady_clock::now() - std::chrono::seconds(10);
         auto stowed = [&]() { return trayShown && Appearance::closeToTray(); };
         auto stow = [&]() {
-            if (Appearance::rememberWindow() && IsWindowVisible(window.hwnd) && storeWindow(window, scale)) {
+            if (Appearance::rememberWindow() && IsWindowVisible(window.hwnd) && !MiniPlayer::active() &&
+                storeWindow(window, scale)) {
                 Config::save();
             }
             ShowWindow(window.hwnd, SW_HIDE);
@@ -496,6 +500,65 @@ namespace ImGuiApp {
             return false;
         };
 
+        bool miniShown = false;
+        bool fullFramed = false;
+        WINDOWPLACEMENT fullPlacement = {sizeof(fullPlacement)};
+        auto applyMini = [&]() {
+            int miniW = pixels(MiniPlayer::WIDTH, scale);
+            int miniH = pixels(MiniPlayer::height(), scale);
+            RECT bounds = {};
+            GetWindowRect(window.hwnd, &bounds);
+            if (MiniPlayer::active()) {
+                POINT at = {bounds.left, bounds.top};
+                if (!miniShown) {
+                    miniShown = true;
+                    if (Appearance::rememberWindow() && IsWindowVisible(window.hwnd) && storeWindow(window, scale)) {
+                        Config::save();
+                    }
+                    fullPlacement.length = sizeof(fullPlacement);
+                    GetWindowPlacement(window.hwnd, &fullPlacement);
+                    fullFramed = window.framed;
+                    if (IsZoomed(window.hwnd) || IsIconic(window.hwnd)) {
+                        ShowWindow(window.hwnd, SW_RESTORE);
+                    }
+                    window.resizable = false;
+                    window.setFramed(false);
+                    MONITORINFO monitor = {sizeof(monitor)};
+                    GetMonitorInfoW(MonitorFromWindow(window.hwnd, MONITOR_DEFAULTTONEAREST), &monitor);
+                    const nlohmann::json& doc = Config::data();
+                    int margin = pixels(24.0f, scale);
+                    at.x = Json::integer(doc, "miniX", monitor.rcWork.right - miniW - margin);
+                    at.y = Json::integer(doc, "miniY", monitor.rcWork.bottom - miniH - margin);
+                }
+                MONITORINFO monitor = {sizeof(monitor)};
+                POINT middle = {at.x + miniW / 2, at.y + miniH / 2};
+                GetMonitorInfoW(MonitorFromPoint(middle, MONITOR_DEFAULTTONEAREST), &monitor);
+                const RECT& area = monitor.rcWork;
+                at.x = std::clamp((int) at.x, (int) area.left, std::max((int) area.left, (int) area.right - miniW));
+                at.y = std::clamp((int) at.y, (int) area.top, std::max((int) area.top, (int) area.bottom - miniH));
+                window.setMinimumSize(miniW, miniH);
+                window.place(at.x, at.y, miniW, miniH);
+                SetWindowPos(window.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                return;
+            }
+            if (!miniShown) {
+                return;
+            }
+            miniShown = false;
+            Config::data()["miniX"] = (int) bounds.left;
+            Config::data()["miniY"] = (int) bounds.top;
+            Config::save();
+            SetWindowPos(window.hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            window.resizable = true;
+            window.setFramed(fullFramed);
+            window.setMinimumSize(pixels(MainWindow::MIN_WIDTH, scale), pixels(MainWindow::MIN_HEIGHT, scale));
+            fullPlacement.length = sizeof(fullPlacement);
+            if (fullPlacement.showCmd != SW_SHOWMAXIMIZED) {
+                fullPlacement.showCmd = SW_SHOWNORMAL;
+            }
+            SetWindowPlacement(window.hwnd, &fullPlacement);
+        };
+
         auto frame = [&]() {
             ThemeRuntime::commit();
             LyricFonts::sync();
@@ -507,8 +570,12 @@ namespace ImGuiApp {
                 float layoutW = window.width / scale;
                 float layoutH = window.height / scale;
                 scale = next;
-                window.setMinimumSize(pixels(MainWindow::MIN_WIDTH, scale), pixels(MainWindow::MIN_HEIGHT, scale));
-                if (!window.maximized()) {
+                if (MiniPlayer::active()) {
+                    MiniPlayer::refresh();
+                } else {
+                    window.setMinimumSize(pixels(MainWindow::MIN_WIDTH, scale), pixels(MainWindow::MIN_HEIGHT, scale));
+                }
+                if (!MiniPlayer::active() && !window.maximized()) {
                     window.resize(pixels(std::max(MainWindow::MIN_WIDTH, layoutW), scale),
                                   pixels(std::max(MainWindow::MIN_HEIGHT, layoutH), scale));
                 }
@@ -580,8 +647,11 @@ namespace ImGuiApp {
                     window.close();
                 }
             }
+            if (MiniPlayer::takeChange()) {
+                applyMini();
+            }
             if (Appearance::rememberWindow() && IsWindowVisible(window.hwnd) && !window.sizing() &&
-                storeWindow(window, scale)) {
+                !MiniPlayer::active() && storeWindow(window, scale)) {
                 Config::save();
             }
         };
@@ -602,11 +672,12 @@ namespace ImGuiApp {
             lastModal = std::chrono::steady_clock::now();
         };
         window.onClose = [&]() {
-            if (Appearance::rememberWindow() && IsWindowVisible(window.hwnd)) {
+            if (Appearance::rememberWindow() && IsWindowVisible(window.hwnd) && !MiniPlayer::active()) {
                 storeWindow(window, scale);
             }
             hideTray(window.hwnd);
             Hotkeys::setHost(nullptr);
+            MediaControls::stop();
             DestroyWindow(window.hwnd);
         };
 
@@ -733,6 +804,7 @@ namespace ImGuiApp {
         ThemeCatalog::shutdown();
         ThemeAssets::shutdown();
         ThemeShaders::shutdown();
+        MediaControls::stop();
         Together::shutdown();
         Services::stop();
         ImGui_ImplOpenGL3_Shutdown();

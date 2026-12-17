@@ -593,10 +593,16 @@ struct SongFeature {
   std::optional<FeatureBeat> beat;
 };
 
+struct SongWikiEntry {
+  std::string kind;
+  std::string title;
+  std::vector<std::string> values;
+};
 struct SongWikiBlock {
   std::string code;
   std::string title;
   std::vector<std::string> descriptions;
+  std::vector<SongWikiEntry> entries;
 };
 
 struct SongWikiSummary {
@@ -805,6 +811,7 @@ struct CommentItem {
   UserInfo user{};
   std::int64_t be_replied_comment_id = 0;
   UserInfo be_replied_user{};
+  std::string thread_id;
 };
 
 struct CommentListResult {
@@ -1055,6 +1062,9 @@ struct MsgCommentItem {
   bool liked = false;
   UserInfo user{};
   UserInfo be_replied_user{};
+  std::int64_t resource_id = 0;
+  std::string resource_name;
+  std::string resource_cover;
 };
 
 struct MsgCommentListResult {
@@ -1075,6 +1085,10 @@ struct MsgForwardItem {
   std::string thread_id;
   std::string resource_name;
   UserInfo from_user{};
+  std::int64_t resource_id = 0;
+  std::string resource_cover;
+  std::string resource_detail;
+  int resource_type = 0;
 };
 
 struct MsgForwardListResult {
@@ -1093,6 +1107,13 @@ struct MsgNoticeItem {
   bool queued = false;
   std::string push_msg;
   std::string notice_json;
+  int kind = 0;
+  UserInfo actor{};
+  std::string action;
+  std::string target_name;
+  std::string target_cover;
+  std::int64_t target_id = 0;
+  std::string thread_id;
 };
 
 struct MsgNoticeListResult {

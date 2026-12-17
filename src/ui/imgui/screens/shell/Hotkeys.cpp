@@ -1,6 +1,7 @@
 #include "ui/imgui/screens/shell/Hotkeys.h"
 #include "app/music/Account.h"
 #include "app/music/Library.h"
+#include "app/player/MediaControls.h"
 #include "app/player/Player.h"
 #include "app/system/Config.h"
 #include "app/system/Json.h"
@@ -416,6 +417,7 @@ namespace Hotkeys {
         }
 
         void media(int index) {
+            MediaControls::noteKey();
             switch (MEDIA_KEYS[index]) {
                 case VK_MEDIA_PLAY_PAUSE: MainWindow::togglePlayback(); break;
                 case VK_MEDIA_PREV_TRACK: MainWindow::skip(false); break;

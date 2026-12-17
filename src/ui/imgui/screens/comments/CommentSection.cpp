@@ -1,5 +1,7 @@
 #include "ui/imgui/screens/comments/CommentSection.h"
 #include "app/music/Account.h"
+#include "app/music/Comments.h"
+#include "ui/imgui/menu/MenuItems.h"
 #include "ui/imgui/panel/Icon.h"
 #include "ui/imgui/panel/NewUi.h"
 #include "ui/imgui/panel/UiCommon.h"
@@ -20,6 +22,7 @@
 #include "imgui.h"
 
 #include <algorithm>
+#include <cmath>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -41,13 +44,15 @@ namespace CommentSection {
         constexpr float META_SPACE = 14.0f;
         constexpr float REPLY_AVATAR = 28.0f;
         constexpr float REPLY_INDENT = 38.0f;
-        constexpr float REPLY_TOP = 12.0f;
-        constexpr float REPLY_BOTTOM = 12.0f;
-        constexpr float FLOOR_GAP = 12.0f;
-        constexpr float FLOOR_PAD = 14.0f;
-        constexpr float FLOOR_EDGE = 4.0f;
-        constexpr float FLOOR_RADIUS = 10.0f;
-        constexpr float FLOOR_FOOT = 36.0f;
+        constexpr float REPLY_TOP = 10.0f;
+        constexpr float REPLY_BOTTOM = 8.0f;
+        constexpr float FLOOR_GAP = 6.0f;
+        constexpr float FLOOR_FOOT = 32.0f;
+        constexpr float STEM_GAP = 6.0f;
+        constexpr float ELBOW = 10.0f;
+        constexpr float DASH = 3.0f;
+        constexpr float DASH_GAP = 3.0f;
+        constexpr int MAX_DEPTH = 3;
         constexpr float FIELD_H = 40.0f;
         constexpr float REPLY_FIELD_H = 36.0f;
         constexpr float FIELD_RADIUS = 9.0f;
@@ -278,26 +283,161 @@ namespace CommentSection {
         float item(const Scope& scope, const Comments::Comment& comment, std::int64_t parent, float x, float y, float w,
                    bool paint);
 
+        struct Node {
+            size_t index = 0;
+            int depth = 0;
+            int parent = -1;
+            bool direct = false;
+        };
+
+        void visit(const std::vector<std::vector<size_t>>& kids, std::vector<bool>& seen, size_t index, int depth,
+                   int parent, bool direct, std::vector<Node>& out) {
+            if (seen[index]) {
+                return;
+            }
+            seen[index] = true;
+            out.push_back({index, depth, parent, direct});
+            int self = (int) out.size() - 1;
+            for (size_t child : kids[index]) {
+                if (depth + 1 < MAX_DEPTH) {
+                    visit(kids, seen, child, depth + 1, self, true, out);
+                } else {
+                    visit(kids, seen, child, depth, parent, false, out);
+                }
+            }
+        }
+
+        std::vector<Node> arrange(const Comments::Floor& floor) {
+            size_t count = floor.items.size();
+            std::unordered_map<std::int64_t, size_t> where;
+            where.reserve(count);
+            for (size_t i = 0; i < count; i++) {
+                where.emplace(floor.items[i].id, i);
+            }
+            std::vector<std::vector<size_t>> kids(count);
+            std::vector<bool> nested(count, false);
+            for (size_t i = 0; i < count; i++) {
+                std::int64_t target = floor.items[i].target;
+                if (target <= 0) {
+                    continue;
+                }
+                auto found = where.find(target);
+                if (found != where.end() && found->second != i) {
+                    kids[found->second].push_back(i);
+                    nested[i] = true;
+                }
+            }
+            std::vector<Node> out;
+            out.reserve(count);
+            std::vector<bool> seen(count, false);
+            for (size_t i = 0; i < count; i++) {
+                if (!nested[i]) {
+                    visit(kids, seen, i, 0, -1, false, out);
+                }
+            }
+            for (size_t i = 0; i < count; i++) {
+                visit(kids, seen, i, 0, -1, false, out);
+            }
+            return out;
+        }
+
+        float row(const Scope& scope, const Comments::Comment& comment, bool direct, std::int64_t parent, float x,
+                  float y, float w, bool paint) {
+            if (direct && !comment.replyTo.empty()) {
+                Comments::Comment shown = comment;
+                shown.replyTo.clear();
+                return item(scope, shown, parent, x, y, w, paint);
+            }
+            return item(scope, comment, parent, x, y, w, paint);
+        }
+
         float floorHeight(const Scope& scope, const Comments::Floor& floor, std::int64_t parent, float w) {
-            float h = FLOOR_EDGE * 2.0f;
-            for (const Comments::Comment& entry : floor.items) {
-                h += item(scope, entry, parent, 0.0f, 0.0f, w - FLOOR_PAD * 2.0f, false);
+            float h = 0.0f;
+            for (const Node& node : arrange(floor)) {
+                float indent = (float) node.depth * REPLY_INDENT;
+                h += row(scope, floor.items[node.index], node.direct, parent, 0.0f, 0.0f, w - indent, false);
             }
             return h + FLOOR_FOOT;
         }
 
-        void floorPanel(const Scope& scope, const Comments::Floor& floor, std::int64_t parent, float x, float y,
-                        float w, float h) {
-            UiRender::roundRect(x, y, w, h, FLOOR_RADIUS, UiTheme::overlay(10));
-            float innerX = x + FLOOR_PAD;
-            float innerW = w - FLOOR_PAD * 2.0f;
-            float cursor = y + FLOOR_EDGE;
-            for (size_t i = 0; i < floor.items.size(); i++) {
-                if (i > 0) {
-                    UiRender::hLine(innerX + REPLY_INDENT, innerX + innerW, cursor,
-                                    UiTheme::rowDivider(UiTheme::outlineSoft()));
+        uint32_t treeInk() {
+            return UiRender::mix(UiTheme::outlineSoft(), UiTheme::textFaint(), 0.45f);
+        }
+
+        void dashed(const std::vector<ImVec2>& points, uint32_t ink) {
+            bool drawing = true;
+            float left = DASH;
+            for (size_t i = 1; i < points.size(); i++) {
+                ImVec2 a = points[i - 1];
+                ImVec2 b = points[i];
+                float length = std::sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y));
+                float t = 0.0f;
+                while (t < length - 0.001f) {
+                    float step = std::min(left, length - t);
+                    if (drawing) {
+                        float u0 = t / length;
+                        float u1 = (t + step) / length;
+                        UiRender::line(a.x + (b.x - a.x) * u0, a.y + (b.y - a.y) * u0, a.x + (b.x - a.x) * u1,
+                                       a.y + (b.y - a.y) * u1, ink, 1.0f);
+                    }
+                    t += step;
+                    left -= step;
+                    if (left <= 0.001f) {
+                        drawing = !drawing;
+                        left = drawing ? DASH : DASH_GAP;
+                    }
                 }
-                cursor += item(scope, floor.items[i], parent, innerX, cursor, innerW, true);
+            }
+        }
+
+        void elbow(float stemX, float joint, float endX, float bend, uint32_t ink) {
+            std::vector<ImVec2> points;
+            points.reserve(11);
+            for (int i = 0; i <= 8; i++) {
+                float angle = 3.14159265f - 1.57079633f * (float) i / 8.0f;
+                points.push_back(ImVec2(stemX + bend + bend * std::cos(angle), joint - bend + bend * std::sin(angle)));
+            }
+            points.push_back(ImVec2(endX, joint));
+            dashed(points, ink);
+        }
+
+        void floorPanel(const Scope& scope, const Comments::Floor& floor, std::int64_t parent, float x, float y,
+                        float w, float stemX, float stemTop) {
+            float innerX = x;
+            float innerW = w;
+            float cursor = y;
+            std::vector<Node> nodes = arrange(floor);
+            std::vector<float> rowX(nodes.size());
+            std::vector<float> rowY(nodes.size());
+            for (size_t k = 0; k < nodes.size(); k++) {
+                float indent = (float) nodes[k].depth * REPLY_INDENT;
+                rowX[k] = innerX + indent;
+                rowY[k] = cursor;
+                cursor += row(scope, floor.items[nodes[k].index], nodes[k].direct, parent, rowX[k], cursor,
+                              innerW - indent, true);
+            }
+            std::vector<std::vector<size_t>> children(nodes.size() + 1);
+            for (size_t k = 0; k < nodes.size(); k++) {
+                children[(size_t) (nodes[k].parent + 1)].push_back(k);
+            }
+            uint32_t ink = treeInk();
+            for (size_t slot = 0; slot < children.size(); slot++) {
+                const std::vector<size_t>& group = children[slot];
+                if (group.empty()) {
+                    continue;
+                }
+                bool top = slot == 0;
+                float fromX = top ? stemX : rowX[slot - 1] + REPLY_AVATAR * 0.5f;
+                float fromY = top ? stemTop : rowY[slot - 1] + REPLY_TOP - 2.0f + REPLY_AVATAR + STEM_GAP;
+                float endX = rowX[group.back()] - STEM_GAP;
+                float last = rowY[group.back()] + REPLY_TOP - 2.0f + REPLY_AVATAR * 0.5f;
+                float bend = std::max(2.0f, std::min(ELBOW, endX - fromX));
+                if (last - bend > fromY) {
+                    dashed({ImVec2(fromX, fromY), ImVec2(fromX, last - bend)}, ink);
+                }
+                for (size_t k : group) {
+                    elbow(fromX, rowY[k] + REPLY_TOP - 2.0f + REPLY_AVATAR * 0.5f, endX, bend, ink);
+                }
             }
             float footY = cursor;
             float textX = innerX + (floor.items.empty() ? 0.0f : REPLY_INDENT);
@@ -399,7 +539,33 @@ namespace CommentSection {
                                        scope.blocked)) {
                 openReply(scope, comment, parent);
             }
-            float limit = replyX - MusicRows::GLYPH_HIT * 0.5f - 8.0f;
+            float actionsLeft = replyX;
+            bool mine = Account::signedIn() && comment.userId > 0 && comment.userId == Account::profile().userId;
+            if (mine) {
+                float trashX = replyX - MusicRows::GLYPH_HIT - ACTION_GAP;
+                actionsLeft = trashX;
+                if (MusicRows::glyphButton("comments#delete#" + key, Icon::TRASH, "删除", trashX, rowCy, 12.0f,
+                                           UiTheme::textFaint(), UiTheme::danger(), true, scope.blocked)) {
+                    Comments::Kind kind = scope.kind;
+                    std::int64_t resource = scope.id;
+                    std::int64_t target = comment.id;
+                    NewUi::openMenu(
+                            "menu#comment",
+                            [kind, resource, target, parent] {
+                                MenuItems items;
+                                items.push_back(ActionMenuItem::make("删除评论", Icon::TRASH,
+                                                                     [kind, resource, target, parent] {
+                                                                         Comments::remove(kind, resource, target,
+                                                                                          parent);
+                                                                     })
+                                                        ->dangerous()
+                                                        ->confirmFirst());
+                                return items;
+                            },
+                            trashX, rowCy + 10.0f, 160.0f);
+                }
+            }
+            float limit = actionsLeft - MusicRows::GLYPH_HIT * 0.5f - 8.0f;
             std::string name = UiFont::fitEnd(comment.nickname, UiFont::MEDIUM, UiWidgets::TEXT_CONTROL,
                                               std::max(0.0f, limit - textX));
             uint32_t nameInk = UiRender::mix(UiTheme::textMuted(), UiTheme::textSecondary(), 0.35f);
@@ -463,7 +629,8 @@ namespace CommentSection {
                          comment.id, reply.parent);
             }
             if (floor != nullptr) {
-                floorPanel(scope, *floor, comment.id, textX, floorY, right - textX, floorH);
+                floorPanel(scope, *floor, comment.id, textX, floorY, right - textX, x + avatar * 0.5f,
+                           nameY + avatar + STEM_GAP);
             }
             return height;
         }

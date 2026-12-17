@@ -2,6 +2,7 @@
 #include "app/music/MusicApi.h"
 #include "app/player/AudioOutput.h"
 #include "app/player/HttpStream.h"
+#include "app/player/MediaControls.h"
 #include "app/player/MediaSession.h"
 #include "app/music/Account.h"
 #include "app/music/Library.h"
@@ -11,6 +12,7 @@
 #include "app/system/Notices.h"
 
 #include <core/audio/automix.hpp>
+#include <core/unblock/unblock.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -27,6 +29,7 @@ namespace Player {
 
     namespace {
         using b_music_base_ncm::AudioLevel;
+        using b_music_base_ncm::MusicDetail;
         using b_music_base_ncm::PlayUrlInfo;
         using b_music_base_ncm::SongRedCount;
 
@@ -47,6 +50,8 @@ namespace Player {
         float volumeLevel = 0.8f;
         bool mute = false;
         bool fadeEnabled = false;
+        double playbackSpeed = 1.0;
+        bool unblockEnabled = true;
         bool balanceEnabled = false;
         std::string outputName;
         Mode playMode = Mode::Loop;
@@ -141,7 +146,7 @@ namespace Player {
 
         double currentPosition() {
             if (session) {
-                return session->position();
+                return std::max(0.0, session->position() - AudioOutput::lag());
             }
             if (pendingSeek > 0.0) {
                 return pendingSeek;
@@ -454,7 +459,9 @@ namespace Player {
         }
 
         void skip(const std::string& message) {
-            Notices::add(Notices::Kind::Failed, message, 3000);
+            if (failures == 0) {
+                Notices::add(Notices::Kind::Failed, message, 3000);
+            }
             release();
             failures++;
             if (failures >= (int) list.size()) {
@@ -533,11 +540,31 @@ namespace Player {
                 return;
             }
             Quality quality = preferred;
+            MusicDetail detail;
+            detail.song_id = id;
+            detail.name = list[at].name;
+            detail.singers = list[at].artistNames;
+            if (detail.singers.empty() && !list[at].artists.empty()) {
+                detail.singers.push_back(list[at].artists);
+            }
+            detail.album = list[at].album;
+            detail.duration = list[at].durationMs;
+            bool fallback = unblockEnabled;
             MusicApi::request<std::vector<PlayUrlInfo>>(
-                    [id, quality](MusicApi::Client& client) {
+                    [id, quality, detail,
+                     fallback](MusicApi::Client& client) -> MusicApi::Result<std::vector<PlayUrlInfo>> {
                         std::int64_t ids[] = {id};
-                        return client.get_songs_play_url(ids, (AudioLevel) quality,
-                                                         quality <= Quality::Exhigh ? "mp3" : "flac");
+                        auto found = client.get_songs_play_url(ids, (AudioLevel) quality,
+                                                               quality <= Quality::Exhigh ? "mp3" : "flac");
+                        bool missing = !found || found->empty() || found->front().url.empty();
+                        if (!missing || !fallback) {
+                            return found;
+                        }
+                        auto other = b_music_base_ncm::unblock::unblock_play_url(client.http(), detail, "standard");
+                        if (!other || other->url.empty()) {
+                            return found;
+                        }
+                        return std::vector<PlayUrlInfo>{*other};
                     },
                     [serial, startAt](MusicApi::Result<std::vector<PlayUrlInfo>> result) {
                         if (serial != ticket) {
@@ -562,7 +589,8 @@ namespace Player {
                             AudioOutput::attach(session);
                         }
                         status = running ? State::Playing : State::Paused;
-                        delivered = levelName(info.level);
+                        delivered = info.source.empty() || info.source == "ncm" ? levelName(info.level)
+                                                                                : std::string("其他音源");
                         trialClip = info.free_trial;
                         official = info.source == "ncm";
                         if (trialClip) {
@@ -578,6 +606,8 @@ namespace Player {
             data["volume"] = volumeLevel;
             data["muted"] = mute;
             data["fade"] = fadeEnabled;
+            data["playbackSpeed"] = playbackSpeed;
+            data["unblock"] = unblockEnabled;
             data["automix"] = automixEnabled;
             data["volumeBalance"] = balanceEnabled;
             data["outputDevice"] = outputName;
@@ -1006,6 +1036,8 @@ namespace Player {
         volumeLevel = std::clamp(data.value("volume", 0.8f), 0.0f, 1.0f);
         mute = data.value("muted", false);
         fadeEnabled = data.value("fade", false);
+        playbackSpeed = std::clamp(data.value("playbackSpeed", 1.0), 0.5, 2.0);
+        unblockEnabled = data.value("unblock", true);
         automixEnabled = data.value("automix", false);
         balanceEnabled = data.value("volumeBalance", false);
         outputName = data.value("outputDevice", std::string());
@@ -1015,6 +1047,7 @@ namespace Player {
         preferred = (Quality) std::clamp(data.value("quality", (int) Quality::Exhigh), 0, QUALITY_COUNT - 1);
         HttpStream::purge();
         AudioOutput::setFade(fadeEnabled);
+        AudioOutput::setSpeed(playbackSpeed);
         AudioOutput::setBalance(balanceEnabled);
         AudioOutput::setDevice(outputName);
         applyVolume();
@@ -1029,6 +1062,7 @@ namespace Player {
     }
 
     void poll() {
+        MediaControls::poll();
         refreshQuality();
         MediaSession::reap(false);
         AudioOutput::revive();
@@ -1409,6 +1443,25 @@ namespace Player {
 
     void setAutomix(bool value) {
         automixEnabled = value;
+        persist();
+    }
+
+    double speed() {
+        return playbackSpeed;
+    }
+
+    void setSpeed(double value) {
+        playbackSpeed = std::clamp(value, 0.5, 2.0);
+        AudioOutput::setSpeed(playbackSpeed);
+        persist();
+    }
+
+    bool unblock() {
+        return unblockEnabled;
+    }
+
+    void setUnblock(bool value) {
+        unblockEnabled = value;
         persist();
     }
 

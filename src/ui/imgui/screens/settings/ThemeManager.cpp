@@ -60,10 +60,12 @@ namespace ThemeManager {
         constexpr float PREVIEW_GAP = 10.0f;
         constexpr float PREVIEW_RATIO = 638.0f / 1025.0f;
         constexpr float SEARCH_W = 220.0f;
-        constexpr float PROBLEMS_W = 520.0f;
-        constexpr float PROBLEMS_H = 300.0f;
-        constexpr float DELETE_W = 400.0f;
-        constexpr float DELETE_H = Dialog::HEADER + 22.0f + 22.0f + Dialog::FOOTER;
+        constexpr float LINE_H = 22.0f;
+        constexpr int PROBLEM_LINES = 8;
+        constexpr float PROBLEMS_W = 440.0f;
+        constexpr float PROBLEMS_H = Dialog::HEADER + (float) PROBLEM_LINES * LINE_H + Dialog::GAP + Dialog::FOOTER;
+        constexpr float DELETE_W = 360.0f;
+        constexpr float DELETE_H = Dialog::HEADER + LINE_H + Dialog::GAP + Dialog::FOOTER;
         constexpr int PROBLEM_ROWS = 12;
         const char* const PROBLEMS_DIALOG = "theme#problems";
         const char* const DELETE_DIALOG = "theme#delete";
@@ -133,19 +135,16 @@ namespace ThemeManager {
             }
             float left = x + Dialog::PAD;
             float width = w - Dialog::PAD * 2.0f;
-            float lineY = y + Dialog::HEADER;
-            float buttonY = y + h - Dialog::FOOTER;
-            for (const std::string& line : problemsOf(dialogTheme)) {
-                if (lineY + 22.0f > buttonY - 8.0f) {
-                    break;
-                }
-                UiRender::textY(UiFont::fitEnd(line, UiFont::MEDIUM, UiWidgets::TEXT_CONTROL, width), left, lineY,
-                                22.0f, UiTheme::textSecondary(), UiFont::MEDIUM, UiWidgets::TEXT_CONTROL);
-                lineY += 22.0f;
+            float cy = y + Dialog::HEADER;
+            std::vector<std::string> lines = problemsOf(dialogTheme);
+            int count = std::min((int) lines.size(), PROBLEM_LINES);
+            for (int i = 0; i < count; i++) {
+                UiRender::textY(UiFont::fitEnd(lines[(size_t) i], UiFont::MEDIUM, UiWidgets::TEXT_CONTROL, width), left,
+                                cy, LINE_H, UiTheme::textSecondary(), UiFont::MEDIUM, UiWidgets::TEXT_CONTROL);
+                cy += LINE_H;
             }
-            float closeW = Dialog::buttonWidth("关闭");
-            if (Page::button("theme#problems#close", "关闭", left + width - closeW, buttonY, closeW, true, false, 0,
-                             Dialog::BUTTON_H)) {
+            Dialog::fit(cy);
+            if (Dialog::footer(x, y, w, h, {{"theme#problems#close", "关闭", true}}) == 0) {
                 Dialog::close();
             }
         }
@@ -157,20 +156,19 @@ namespace ThemeManager {
             const ThemeStore::Entry* entry = ThemeStore::find(dialogTheme);
             float left = x + Dialog::PAD;
             float width = w - Dialog::PAD * 2.0f;
+            float cy = y + Dialog::HEADER;
             std::string line = UiFont::fitEnd("删除 " + (entry != nullptr ? entry->name : dialogTheme) + " 后无法恢复",
                                               UiFont::MEDIUM, UiWidgets::TEXT_CONTROL, width);
-            UiRender::textY(line, left, y + Dialog::HEADER, 22.0f, UiTheme::textSecondary(), UiFont::MEDIUM,
-                            UiWidgets::TEXT_CONTROL);
-            float buttonY = y + h - Dialog::FOOTER;
-            float deleteW = Dialog::buttonWidth("删除");
-            float cancelW = Dialog::buttonWidth("取消");
-            if (Page::button("theme#delete#cancel", "取消", left + width - deleteW - 8.0f - cancelW, buttonY, cancelW,
-                             false, false, 0, Dialog::BUTTON_H)) {
+            UiRender::textY(line, left, cy, LINE_H, UiTheme::textSecondary(), UiFont::MEDIUM, UiWidgets::TEXT_CONTROL);
+            cy += LINE_H;
+            Dialog::fit(cy);
+            int pressed =
+                    Dialog::footer(x, y, w, h, {{"theme#delete#cancel", "取消"}, {"theme#delete#ok", "删除", true}});
+            if (pressed == 0) {
                 Dialog::close();
                 return;
             }
-            if (Page::button("theme#delete#ok", "删除", left + width - deleteW, buttonY, deleteW, true, false, 0,
-                             Dialog::BUTTON_H)) {
+            if (pressed == 1) {
                 std::string id = dialogTheme;
                 if (ThemeRuntime::current() == id) {
                     Appearance::setTheme("plain");

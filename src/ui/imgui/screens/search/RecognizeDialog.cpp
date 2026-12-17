@@ -27,10 +27,8 @@ namespace RecognizeDialog {
 
     namespace {
         const char* const DIALOG = "recognize";
-        constexpr float WIDTH = 400.0f;
-        constexpr float PAD = Dialog::PAD;
-        constexpr float SEGMENT_GAP = 16.0f;
-        constexpr float STAGE_H = 172.0f;
+        constexpr float WIDTH = 360.0f;
+        constexpr float STAGE_H = 160.0f;
         constexpr float DISC = 36.0f;
         constexpr float DISC_Y = 62.0f;
         constexpr float WAVE = 26.0f;
@@ -39,7 +37,6 @@ namespace RecognizeDialog {
         constexpr float THUMB = 40.0f;
         constexpr float THUMB_RADIUS = 6.0f;
         constexpr float TEXT_X = THUMB + 12.0f;
-        constexpr float LIST_GAP = 8.0f;
 
         bool listening() {
             return Recognizer::phase() == Recognizer::Phase::Listening;
@@ -110,7 +107,8 @@ namespace RecognizeDialog {
             float textTop = cy + DISC + 20.0f;
             Page::centredText(title, cx, textTop, STATUS_H, UiTheme::textPrimary(), UiWidgets::TEXT_CONTROL);
             if (!note.empty()) {
-                std::string fitted = UiFont::fitEnd(note, UiFont::MEDIUM, UiWidgets::TEXT_SMALL, w - PAD * 2.0f);
+                std::string fitted =
+                        UiFont::fitEnd(note, UiFont::MEDIUM, UiWidgets::TEXT_SMALL, w - Dialog::PAD * 2.0f);
                 Page::centredText(fitted, cx, textTop + STATUS_H + 2.0f, STATUS_H, UiTheme::textMuted(),
                                   UiWidgets::TEXT_SMALL);
             }
@@ -168,27 +166,26 @@ namespace RecognizeDialog {
         }
 
         float contentHeight() {
-            float h = Dialog::HEADER - 6.0f;
+            float h = Dialog::HEADER;
             if (Recognizer::systemSupported()) {
-                h += Segments::HEIGHT + SEGMENT_GAP;
+                h += Segments::HEIGHT + Dialog::SPACE;
             }
             if (showingResults()) {
-                h += (float) Recognizer::matches().size() * ROW_H + LIST_GAP;
+                h += (float) Recognizer::matches().size() * ROW_H;
             } else {
                 h += STAGE_H;
             }
-            return h + Dialog::FOOTER + PAD;
+            return h + Dialog::GAP + Dialog::FOOTER;
         }
 
         void body(float x, float y, float w, float h) {
-            Dialog::resize(DIALOG, WIDTH, UiState::motion("recognize#height", contentHeight(), 18.0f));
             if (Dialog::header(DIALOG, "听歌识曲", x, y, w)) {
                 return;
             }
             UiRender::scissor(x, y, w, h);
-            float left = x + PAD;
-            float width = w - PAD * 2.0f;
-            float cy = y + Dialog::HEADER - 6.0f;
+            float left = x + Dialog::PAD;
+            float width = w - Dialog::PAD * 2.0f;
+            float cy = y + Dialog::HEADER;
             if (Recognizer::systemSupported()) {
                 int current = Recognizer::source() == Recognizer::Source::System ? 0 : 1;
                 std::vector<Segments::Item> items = {{0, "系统声音", Icon::MONITOR_SPEAKER, 0, std::string()},
@@ -200,12 +197,12 @@ namespace RecognizeDialog {
                         Recognizer::start();
                     }
                 }
-                cy += Segments::HEIGHT + SEGMENT_GAP;
+                cy += Segments::HEIGHT + Dialog::SPACE;
             }
             if (showingResults()) {
                 const std::vector<Recognizer::Match>& found = Recognizer::matches();
                 for (size_t i = 0; i < found.size(); i++) {
-                    if (songRow(found[i].song, x + PAD - 8.0f, cy, width + 16.0f, false)) {
+                    if (songRow(found[i].song, left - 8.0f, cy, width + 16.0f, false)) {
                         MusicSearch::Song song = found[i].song;
                         Dialog::close();
                         Player::playNow(song);
@@ -216,16 +213,15 @@ namespace RecognizeDialog {
                 }
             } else {
                 stage(x, cy, w);
+                cy += STAGE_H;
             }
             UiRender::unscissor();
+            Dialog::fit(cy);
 
             bool active = listening();
             std::string action =
                     active ? "停止" : (Recognizer::phase() == Recognizer::Phase::Idle ? "开始识别" : "重新识别");
-            float buttonW = Dialog::buttonWidth(action);
-            float buttonY = y + h - Dialog::FOOTER;
-            if (Page::button("recognize#action", action, x + w - PAD - buttonW, buttonY, buttonW, !active, false, 0,
-                             Dialog::BUTTON_H)) {
+            if (Dialog::footer(x, y, w, h, {{"recognize#action", action, !active}}) == 0) {
                 if (active) {
                     Recognizer::stop();
                 } else {
@@ -239,7 +235,6 @@ namespace RecognizeDialog {
         if (Dialog::isOpen(DIALOG)) {
             return;
         }
-        UiState::remove("recognize#height");
         Dialog::open(DIALOG, WIDTH, contentHeight(), body, [] { Recognizer::stop(); });
         Recognizer::start();
     }

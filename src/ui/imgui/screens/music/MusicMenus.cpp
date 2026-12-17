@@ -1,9 +1,13 @@
 #include "ui/imgui/screens/music/MusicMenus.h"
+#include "ui/imgui/screens/playlist/CreatePlaylistDialog.h"
+#include "ui/imgui/screens/messages/ShareDialog.h"
+#include "ui/imgui/screens/library/CloudMatchDialog.h"
 #include "app/music/Account.h"
 #include "app/music/Comments.h"
 #include "app/music/Downloads.h"
 #include "app/music/Library.h"
 #include "app/music/Playlists.h"
+#include "app/music/Shelf.h"
 #include "app/player/Player.h"
 #include "app/system/Notices.h"
 #include "app/system/Platform.h"
@@ -12,8 +16,10 @@
 #include "ui/imgui/panel/NewUi.h"
 #include "ui/imgui/panel/UiInput.h"
 #include "ui/imgui/screens/follow/FollowPage.h"
+#include "ui/imgui/screens/music/MusicRows.h"
 #include "ui/imgui/screens/shell/MainWindow.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <memory>
 
@@ -21,6 +27,8 @@ namespace MusicMenus {
 
     namespace {
         constexpr float WIDTH = 190.0f;
+        constexpr float MENU_COVER = 20.0f;
+        constexpr float MENU_COVER_RADIUS = 4.0f;
 
         std::shared_ptr<MenuItem> separator() {
             return std::make_shared<SeparatorMenuItem>();
@@ -53,19 +61,35 @@ namespace MusicMenus {
             return song.id > 0 ? Downloads::pathOf(song.id) : std::string();
         }
 
+        MenuItems shareItems(Share::Kind kind, std::int64_t id, const std::string& name, const std::string& detail,
+                             const std::string& cover, std::function<void()> toEvent) {
+            MenuItems items;
+            if (toEvent) {
+                items.push_back(ActionMenuItem::make("分享到动态", Icon::USERS, toEvent));
+            }
+            ShareDialog::Subject subject{kind, id, name, detail, cover};
+            items.push_back(
+                    ActionMenuItem::make("发送给好友", Icon::MESSAGE, [subject] { ShareDialog::open(subject); }));
+            return items;
+        }
+
         MenuItems collectItems(std::int64_t song) {
             MenuItems items;
+            items.push_back(ActionMenuItem::make("新建歌单", Icon::PLUS, [song] {
+                CreatePlaylistDialog::open([song](std::int64_t id) { Playlists::addTracks(id, {song}); });
+            }));
+            items.push_back(separator());
             for (const Library::Playlist& playlist : Library::created()) {
                 std::int64_t target = playlist.id;
                 bool liked = target == Library::liked();
-                items.push_back(ActionMenuItem::make(liked ? std::string("我喜欢的音乐") : playlist.name,
-                                                     liked ? Icon::HEART : Icon::LIST_MUSIC, [target, song] {
-                                                         if (target == Library::liked()) {
-                                                             Library::like(song, true);
-                                                         } else {
-                                                             Playlists::addTracks(target, {song});
-                                                         }
-                                                     }));
+                items.push_back(coverItem(liked ? std::string("我喜欢的音乐") : playlist.name, playlist.cover,
+                                          liked ? Icon::HEART : Icon::LIST_MUSIC, [target, song] {
+                                              if (target == Library::liked()) {
+                                                  Library::like(song, true);
+                                              } else {
+                                                  Playlists::addTracks(target, {song});
+                                              }
+                                          }));
             }
             return items;
         }
@@ -83,6 +107,8 @@ namespace MusicMenus {
                         Notices::add(Notices::Kind::Done, "已添加到下一首播放", 1500);
                     }));
                     if (target.id > 0) {
+                        items.push_back(ActionMenuItem::make("歌曲详情", Icon::INFO,
+                                                             [target] { MainWindow::showSong(target, true); }));
                         std::string count = Comments::countLabel(Comments::Kind::Song, target.id);
                         items.push_back(ActionMenuItem::make(
                                 count.empty() ? std::string("查看评论") : "查看评论(" + count + ")", Icon::COMMENTS,
@@ -95,7 +121,9 @@ namespace MusicMenus {
                                     ActionMenuItem::make("收藏", Icon::FOLDER_PLUS)->nest(collectItems(target.id)));
                         }
                         items.push_back(
-                                ActionMenuItem::make("分享", Icon::SHARE, [target] { FollowPage::shareSong(target); }));
+                                ActionMenuItem::make("分享", Icon::SHARE)
+                                        ->nest(shareItems(Share::Kind::Song, target.id, target.name, target.artists,
+                                                          target.cover, [target] { FollowPage::shareSong(target); })));
                         items.push_back(ActionMenuItem::make("复制链接", Icon::COPY, [target] {
                             copyLink("https://music.163.com/song?id=" + std::to_string(target.id));
                         }));
@@ -108,6 +136,23 @@ namespace MusicMenus {
                     } else if (target.id > 0) {
                         items.push_back(
                                 ActionMenuItem::make("下载", Icon::DOWNLOAD, [target] { Downloads::add(target); }));
+                    }
+                    if (playlist == CLOUD) {
+                        const Shelf::Cloud& cloud = Shelf::cloud();
+                        auto stored = std::find_if(
+                                cloud.items.begin(), cloud.items.end(),
+                                [&target](const Shelf::Stored& item) { return item.song.id == target.id; });
+                        if (stored != cloud.items.end()) {
+                            Shelf::Stored entry = *stored;
+                            items.push_back(separator());
+                            items.push_back(ActionMenuItem::make("匹配纠错", Icon::LINK,
+                                                                 [entry] { CloudMatchDialog::open(entry); }));
+                            std::int64_t cloudId = entry.cloudId;
+                            items.push_back(ActionMenuItem::make("从网盘删除", Icon::TRASH,
+                                                                 [cloudId] { Shelf::remove(cloudId); })
+                                                    ->dangerous()
+                                                    ->confirmFirst());
+                        }
                     }
                     if (playlist > 0 && target.id > 0 && Library::owns(playlist)) {
                         items.push_back(separator());
@@ -123,6 +168,46 @@ namespace MusicMenus {
                                                 ->confirmFirst());
                     }
                     tidy(items);
+                    return items;
+                },
+                x, y, WIDTH);
+    }
+
+    void shareSong(const MusicSearch::Song& song, float x, float y) {
+        if (song.id <= 0) {
+            return;
+        }
+        MusicSearch::Song target = song;
+        NewUi::openMenu(
+                "menu#share",
+                [target] {
+                    MenuItems items = shareItems(Share::Kind::Song, target.id, target.name, target.artists,
+                                                 target.cover, [target] { FollowPage::shareSong(target); });
+                    std::string link = "https://music.163.com/song?id=" + std::to_string(target.id);
+                    items.push_back(ActionMenuItem::make("复制链接", Icon::COPY, [link] { copyLink(link); }));
+                    return items;
+                },
+                x, y, WIDTH);
+    }
+
+    void share(Share::Kind kind, std::int64_t id, const std::string& name, const std::string& detail,
+               const std::string& cover, float x, float y) {
+        if (id <= 0) {
+            return;
+        }
+        NewUi::openMenu(
+                "menu#share",
+                [kind, id, name, detail, cover] {
+                    std::function<void()> toEvent;
+                    if (kind == Share::Kind::Playlist) {
+                        toEvent = [id, name, detail] { FollowPage::sharePlaylist(id, name, detail); };
+                    }
+                    MenuItems items = shareItems(kind, id, name, detail, cover, toEvent);
+                    std::string link = kind == Share::Kind::Album ? "https://music.163.com/album?id="
+                            : kind == Share::Kind::Playlist       ? "https://music.163.com/playlist?id="
+                                                                  : "https://music.163.com/song?id=";
+                    link += std::to_string(id);
+                    items.push_back(ActionMenuItem::make("复制链接", Icon::COPY, [link] { copyLink(link); }));
                     return items;
                 },
                 x, y, WIDTH);
@@ -150,9 +235,11 @@ namespace MusicMenus {
                     }));
                     items.push_back(separator());
                     if (Account::signedIn()) {
-                        items.push_back(ActionMenuItem::make("分享", Icon::SHARE, [id, name, creator] {
-                            FollowPage::sharePlaylist(id, name, creator);
-                        }));
+                        items.push_back(ActionMenuItem::make("分享", Icon::SHARE)
+                                                ->nest(shareItems(Share::Kind::Playlist, id, name, creator,
+                                                                  std::string(), [id, name, creator] {
+                                                                      FollowPage::sharePlaylist(id, name, creator);
+                                                                  })));
                     }
                     items.push_back(ActionMenuItem::make("复制链接", Icon::COPY, [id] {
                         copyLink("https://music.163.com/playlist?id=" + std::to_string(id));
@@ -178,6 +265,16 @@ namespace MusicMenus {
                     return items;
                 },
                 x, y, WIDTH);
+    }
+
+    std::shared_ptr<ActionMenuItem> coverItem(const std::string& text, const std::string& cover, int fallback,
+                                              std::function<void()> action) {
+        auto item = ActionMenuItem::make(text, fallback, std::move(action));
+        item->paintIcon([cover, fallback](float cx, float cy) {
+            MusicRows::cover(cover, cx - MENU_COVER * 0.5f, cy - MENU_COVER * 0.5f, MENU_COVER, MENU_COVER_RADIUS,
+                             fallback);
+        });
+        return item;
     }
 
     std::function<void(float x, float y)> playlistOpener(std::int64_t id, const std::string& name,

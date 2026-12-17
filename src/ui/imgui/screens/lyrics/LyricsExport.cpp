@@ -74,10 +74,10 @@ namespace LyricsExport {
         constexpr float PORTRAIT_W = 600.0f;
         constexpr float COVER_RADIUS = 12.0f;
         constexpr float MARGIN = 48.0f;
-        constexpr float WIDTH = 440.0f;
-        constexpr float ROW = 44.0f;
+        constexpr float WIDTH = 400.0f;
+        constexpr float ROW = 38.0f;
         constexpr int ROWS = 6;
-        constexpr float HEIGHT = Dialog::HEADER + ROW * ROWS + 12.0f + Dialog::FOOTER;
+        constexpr float HEIGHT = Dialog::HEADER + ROW * ROWS + Dialog::GAP + Dialog::FOOTER;
         constexpr size_t NAME_LIMIT = 120;
         constexpr GLenum FRAMEBUFFER_BINDING = 0x8CA6;
 
@@ -755,12 +755,12 @@ namespace LyricsExport {
 
         int segment(const std::string& id, const std::string& label, int current,
                     const std::vector<Segments::Item>& items, float left, float right, float y) {
-            UiRender::textLine(label, left, y, ROW, UiTheme::textPrimary(), UiFont::MEDIUM, UiWidgets::TEXT_BODY);
+            UiRender::textLine(label, left, y, ROW, UiTheme::textSecondary(), UiFont::MEDIUM, UiWidgets::TEXT_CONTROL);
             float w = Segments::width(items);
             return Segments::draw(id, current, items, right - w, y + (ROW - Segments::HEIGHT) * 0.5f, false);
         }
 
-        void choices(float left, float right, float y) {
+        float choices(float left, float right, float y) {
             Options before = options;
             options.motion = segment("export#style", "歌词样式", options.motion ? 1 : 0, {{0, "滚动"}, {1, "动态"}}, left,
                                      right, y) == 1;
@@ -779,12 +779,13 @@ namespace LyricsExport {
             options.translation = segment("export#translation", "歌词翻译", options.translation ? 1 : 0,
                                           {{1, "显示"}, {0, "隐藏"}}, left, right, y) == 1;
             y += ROW;
-            UiRender::textLine("保存位置", left, y, ROW, UiTheme::textPrimary(), UiFont::MEDIUM, UiWidgets::TEXT_BODY);
+            UiRender::textLine("保存位置", left, y, ROW, UiTheme::textSecondary(), UiFont::MEDIUM,
+                               UiWidgets::TEXT_CONTROL);
             const std::string change = "更改";
-            float changeW = Page::buttonWidth(change, Icon::FOLDER_OPEN);
-            float buttonY = y + (ROW - Page::FIELD_H) * 0.5f;
-            if (Page::button("export#folder", change, right - changeW, buttonY, changeW, false, false,
-                             Icon::FOLDER_OPEN)) {
+            float changeW = Dialog::buttonWidth(change, Icon::FOLDER_OPEN);
+            float buttonY = y + (ROW - Dialog::BUTTON_H) * 0.5f;
+            if (Dialog::button("export#folder", change, right - changeW, buttonY, changeW, false, false, false,
+                               Icon::FOLDER_OPEN)) {
                 FileDialog::openFolder("选择保存位置", [](const std::vector<std::filesystem::path>& folders) {
                     if (!folders.empty()) {
                         Config::data()["videoExportFolder"] = utf8(folders.front());
@@ -802,23 +803,25 @@ namespace LyricsExport {
                 before.translation != options.translation) {
                 remember();
             }
+            return y + ROW;
         }
 
-        void working(float left, float width, float y) {
+        float working(float left, float width, float y) {
             UiState::keepAnimating();
             std::string name = job->song.artists.empty() ? job->song.name : job->song.artists + " - " + job->song.name;
-            UiRender::textLine(UiFont::fitEnd(name, UiFont::MEDIUM, UiWidgets::TEXT_BODY, width), left, y + 18.0f, 22.0f,
-                               UiTheme::textPrimary(), UiFont::MEDIUM, UiWidgets::TEXT_BODY);
-            float barY = y + 62.0f;
+            UiRender::textLine(UiFont::fitEnd(name, UiFont::MEDIUM, UiWidgets::TEXT_CONTROL, width), left, y, 22.0f,
+                               UiTheme::textPrimary(), UiFont::MEDIUM, UiWidgets::TEXT_CONTROL);
+            float barY = y + 22.0f + Dialog::SPACE;
             UiRender::roundRect(left, barY, width, 6.0f, 3.0f, UiTheme::surfaceRaised());
             float filled = width * progress();
             if (filled > 0.5f) {
                 UiRender::roundRect(left, barY, std::max(6.0f, filled), 6.0f, 3.0f, UiTheme::accent());
             }
-            UiRender::textLine(status(), left, barY + 16.0f, 20.0f, UiTheme::textSecondary(), UiFont::MEDIUM,
-                               UiWidgets::TEXT_CONTROL);
-            UiRender::textLine("关闭这个窗口后会继续导出", left, barY + 40.0f, 20.0f, UiTheme::textMuted(),
-                               UiFont::MEDIUM, UiWidgets::TEXT_CONTROL);
+            float textY = barY + 6.0f + 8.0f;
+            UiRender::textLine(status(), left, textY, Dialog::NOTE_H, UiTheme::textSecondary(), UiFont::MEDIUM,
+                               UiWidgets::TEXT_SMALL);
+            Dialog::note("关闭这个窗口后会继续导出", left, textY + Dialog::NOTE_H, width, false);
+            return textY + Dialog::NOTE_H * 2.0f;
         }
 
         void body(float x, float y, float w, float h) {
@@ -828,42 +831,34 @@ namespace LyricsExport {
             float left = x + Dialog::PAD;
             float width = w - Dialog::PAD * 2.0f;
             float right = left + width;
-            float buttonY = y + h - Dialog::FOOTER;
             if (job) {
-                working(left, width, y + Dialog::HEADER);
-                const std::string stop = "取消导出";
-                const std::string hide = "后台继续";
-                float stopW = Dialog::buttonWidth(stop);
-                float hideW = Dialog::buttonWidth(hide);
-                if (Page::button("export#hide", hide, right - hideW, buttonY, hideW, true, false, 0,
-                                 Dialog::BUTTON_H)) {
+                Dialog::fit(working(left, width, y + Dialog::HEADER));
+                int pressed =
+                        Dialog::footer(x, y, w, h, {{"export#stop", "取消导出"}, {"export#hide", "后台继续", true}});
+                if (pressed == 1) {
                     Dialog::close();
                     return;
                 }
-                if (Page::button("export#stop", stop, right - hideW - 8.0f - stopW, buttonY, stopW, false, false, 0,
-                                 Dialog::BUTTON_H)) {
+                if (pressed == 0) {
                     release(false);
                     Notices::add(Notices::Kind::Info, "已取消导出", 2500);
                 }
                 return;
             }
-            choices(left, right, y + Dialog::HEADER);
-            const std::string begin = "开始导出";
-            const std::string cancel = "取消";
-            float beginW = Dialog::buttonWidth(begin);
-            float cancelW = Dialog::buttonWidth(cancel);
+            float bottom = choices(left, right, y + Dialog::HEADER);
             bool usable = available();
             if (!usable) {
-                UiRender::textLine("当前歌曲没有带时间的歌词", left, buttonY, Dialog::BUTTON_H, UiTheme::textMuted(),
-                                   UiFont::MEDIUM, UiWidgets::TEXT_CONTROL);
+                Dialog::note("当前歌曲没有带时间的歌词", left, bottom + 4.0f, width, false);
+                bottom += 4.0f + Dialog::NOTE_H;
             }
-            if (Page::button("export#begin", begin, right - beginW, buttonY, beginW, true, !usable, 0,
-                             Dialog::BUTTON_H)) {
+            Dialog::fit(bottom);
+            int pressed = Dialog::footer(x, y, w, h,
+                                         {{"export#cancel", "取消"}, {"export#begin", "开始导出", true, !usable}});
+            if (pressed == 1) {
                 start();
                 return;
             }
-            if (Page::button("export#cancel", cancel, right - beginW - 8.0f - cancelW, buttonY, cancelW, false, false, 0,
-                             Dialog::BUTTON_H)) {
+            if (pressed == 0) {
                 Dialog::close();
             }
         }

@@ -479,6 +479,7 @@ inline CommentItem parse_comment_item(const nlohmann::json &c) {
   out.liked_count = j_i64(c, "likedCount", 0);
   out.reply_count = j_int(c, "replyCount", 0);
   out.liked = j_bool(c, "liked", false);
+  out.thread_id = j_str(c, "threadId");
   if (c.contains("ipLocation") && c["ipLocation"].is_object()) {
     out.ip_location = j_str(c["ipLocation"], "location");
   }

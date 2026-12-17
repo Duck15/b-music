@@ -233,6 +233,31 @@ namespace PodcastPages {
             }
         }
 
+        std::vector<MusicRows::Row> voiceRows(const Podcasts::Voices& voices) {
+            std::vector<MusicRows::Row> rows;
+            for (const Podcasts::Program& program : voices.items) {
+                MusicRows::Row row;
+                row.key = "voice#" + std::to_string(program.id);
+                row.cover = program.cover;
+                row.glyph = Icon::MIC;
+                row.title = program.name;
+                row.detail = program.radio;
+                std::string heard = MusicRows::amount(program.listeners);
+                if (!heard.empty() && program.listeners > 0) {
+                    row.extra = heard + " 次播放";
+                }
+                row.stat = MusicRows::clock(program.durationMs);
+                row.voice = program.song.id;
+                rows.push_back(std::move(row));
+            }
+            return rows;
+        }
+
+        float voicesHeight(const std::vector<MusicRows::Row>& rows) {
+            return rows.empty() ? 0.0f
+                                : SECTION_GAP + SECTION_H + SECTION_BODY + (float) rows.size() * MusicRows::ROW_H;
+        }
+
         std::vector<MusicRows::Row> programRows(const Podcasts::Detail& detail) {
             std::vector<MusicRows::Row> rows;
             for (const Podcasts::Program& program : detail.programs) {
@@ -274,7 +299,10 @@ namespace PodcastPages {
         std::vector<MusicGrid::Card> cards;
         const Podcasts::Listing* listing = nullptr;
         bool footer = false;
+        std::vector<MusicRows::Row> voices;
         if (pickedCategory == 0) {
+            voices = voiceRows(Podcasts::voices());
+            bodyH += voicesHeight(voices);
             for (const Podcasts::Section& section : state.sections) {
                 bodyH += sectionHeight(section, width);
             }
@@ -297,6 +325,19 @@ namespace PodcastPages {
         drawChips(chips, left, right, y + chipsOffset, top, bottom, blocked);
         float cursor = y + bodyOffset;
         if (listing == nullptr) {
+            float voicesH = voicesHeight(voices);
+            if (voicesH > 0.0f && cursor + voicesH >= top && cursor <= bottom) {
+                float titleY = cursor + SECTION_GAP;
+                UiRender::textLine("推荐声音", left, titleY, SECTION_H, UiTheme::textPrimary(), UiFont::BOLD,
+                                   SECTION_SIZE);
+                float listY = titleY + SECTION_H + SECTION_BODY;
+                int clicked = MusicRows::list(voices, left, listY, width, MusicRows::ROW_H, top, bottom, std::string(),
+                                              blocked);
+                if (clicked >= 0 && MusicRows::doubled()) {
+                    Podcasts::playVoice((size_t) clicked);
+                }
+            }
+            cursor += voicesH;
             for (const Podcasts::Section& section : state.sections) {
                 float h = sectionHeight(section, width);
                 if (cursor + h >= top && cursor <= bottom) {

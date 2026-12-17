@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -27,6 +28,7 @@ namespace Shelf {
         std::int64_t size = 0;
         std::int64_t bitrate = 0;
         std::int64_t added = 0;
+        std::int64_t cloudId = 0;
     };
 
     struct Cloud {
@@ -65,6 +67,7 @@ namespace Shelf {
     void moreCloud();
     void refreshCloud();
     void upload(const std::vector<std::filesystem::path>& files);
-    void remove(std::int64_t song);
+    void remove(std::int64_t cloudId);
+    void match(std::int64_t cloudId, std::int64_t target, std::function<void(bool)> done);
     void clear();
 }

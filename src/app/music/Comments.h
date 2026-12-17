@@ -26,6 +26,8 @@ namespace Comments {
         bool liked = false;
         int replies = 0;
         std::string replyTo;
+        std::int64_t target = 0;
+        std::string thread;
     };
 
     struct Floor {
@@ -55,6 +57,7 @@ namespace Comments {
     void toggleFloor(Kind kind, std::int64_t id, std::int64_t parent);
     void moreFloor(Kind kind, std::int64_t id, std::int64_t parent);
     void like(Kind kind, std::int64_t id, std::int64_t comment, bool on);
+    void remove(Kind kind, std::int64_t id, std::int64_t comment, std::int64_t parent);
     void post(Kind kind, std::int64_t id, const std::string& content, std::int64_t replyTo, std::int64_t parent,
               std::function<void(bool)> done);
     std::string emoticons(const std::string& text);

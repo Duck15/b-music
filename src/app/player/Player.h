@@ -59,6 +59,10 @@ namespace Player {
     void setFade(bool value);
     bool automix();
     void setAutomix(bool value);
+    double speed();
+    bool unblock();
+    void setUnblock(bool value);
+    void setSpeed(double value);
     bool volumeBalance();
     void setVolumeBalance(bool value);
     std::vector<std::string> outputDevices();

@@ -4,6 +4,7 @@
 #include "app/music/Downloads.h"
 #include "app/music/Library.h"
 #include "app/music/MusicSearch.h"
+#include "app/music/SongInfo.h"
 #include "app/player/Player.h"
 #include "ui/imgui/panel/Icon.h"
 #include "ui/imgui/panel/UiFont.h"
@@ -12,13 +13,17 @@
 #include "ui/imgui/panel/UiWidgets.h"
 #include "ui/imgui/screens/account/LoginDialog.h"
 #include "ui/imgui/screens/comments/CommentSection.h"
+#include "ui/imgui/screens/music/MusicGrid.h"
+#include "ui/imgui/screens/music/MusicMenus.h"
 #include "ui/imgui/screens/music/MusicRows.h"
 #include "ui/imgui/screens/shell/MainWindow.h"
 #include "ui/imgui/screens/shell/Page.h"
+#include "ui/imgui/screens/shell/Segments.h"
 
 #include <algorithm>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace SongPage {
 
@@ -34,11 +39,143 @@ namespace SongPage {
         constexpr float BUTTON_GAP = 10.0f;
         constexpr float SECTION_GAP = 30.0f;
         constexpr float SECTION_H = 28.0f;
-        constexpr float SECTION_SIZE = 16.0f;
         constexpr float LIST_GAP = 6.0f;
         constexpr float LOAD_AHEAD = 600.0f;
+        constexpr float FACT_LABEL = 88.0f;
+        constexpr float FACT_ROW = 40.0f;
+        constexpr float FACT_LINE = 34.0f;
+        constexpr float PILL_H = 26.0f;
+        constexpr float PILL_PAD = 10.0f;
+        constexpr float PILL_GAP = 8.0f;
+        constexpr float PART_TITLE_H = 28.0f;
+        constexpr float PART_GAP = 10.0f;
+        constexpr float PART_SPACE = 28.0f;
+        constexpr int TAB_COMMENTS = 0;
+        constexpr int TAB_WIKI = 1;
+        constexpr int TAB_SIMILAR = 2;
 
         std::unordered_map<std::int64_t, MusicSearch::Song> songs;
+        std::unordered_map<std::int64_t, int> tabs;
+
+        float pillWidth(const std::string& text) {
+            return UiFont::width(text, UiFont::MEDIUM, UiWidgets::TEXT_SMALL) + PILL_PAD * 2.0f;
+        }
+
+        int factLines(const SongInfo::Fact& fact, float width) {
+            float room = std::max(80.0f, width - FACT_LABEL);
+            int lines = 1;
+            float used = 0.0f;
+            for (const std::string& value : fact.values) {
+                float w = std::min(pillWidth(value), room);
+                if (used > 0.0f && used + w > room) {
+                    lines++;
+                    used = 0.0f;
+                }
+                used += w + PILL_GAP;
+            }
+            return lines;
+        }
+
+        float factHeight(const SongInfo::Fact& fact, float width) {
+            return FACT_ROW + (float) (factLines(fact, width) - 1) * FACT_LINE;
+        }
+
+        float factsHeight(const SongInfo::Info& info, float width) {
+            float h = 0.0f;
+            for (const SongInfo::Fact& fact : info.facts) {
+                h += factHeight(fact, width);
+            }
+            return h;
+        }
+
+        void facts(const SongInfo::Info& info, float left, float right, float y, float top, float bottom) {
+            float width = right - left;
+            float room = std::max(80.0f, width - FACT_LABEL);
+            for (const SongInfo::Fact& fact : info.facts) {
+                float h = factHeight(fact, width);
+                if (y + h > top && y < bottom) {
+                    UiRender::textLine(
+                            UiFont::fitEnd(fact.title, UiFont::MEDIUM, UiWidgets::TEXT_CONTROL, FACT_LABEL - 12.0f),
+                            left, y, FACT_ROW, UiTheme::textMuted(), UiFont::MEDIUM, UiWidgets::TEXT_CONTROL);
+                    float x = left + FACT_LABEL;
+                    float lineY = y;
+                    for (const std::string& value : fact.values) {
+                        float w = std::min(pillWidth(value), room);
+                        if (x > left + FACT_LABEL && x + w > right) {
+                            x = left + FACT_LABEL;
+                            lineY += FACT_LINE;
+                        }
+                        float pillY = lineY + (FACT_ROW - PILL_H) * 0.5f;
+                        UiRender::roundRect(x, pillY, w, PILL_H, PILL_H * 0.5f, UiTheme::surfaceRaised());
+                        std::string text =
+                                UiFont::fitEnd(value, UiFont::MEDIUM, UiWidgets::TEXT_SMALL, w - PILL_PAD * 2.0f);
+                        UiRender::textLine(text, x + PILL_PAD, pillY, PILL_H, UiTheme::textSecondary(), UiFont::MEDIUM,
+                                           UiWidgets::TEXT_SMALL);
+                        x += w + PILL_GAP;
+                    }
+                }
+                y += h;
+            }
+        }
+
+        std::vector<MusicGrid::Card> playlistCards(const std::vector<MusicSearch::Playlist>& items) {
+            std::vector<MusicGrid::Card> cards;
+            for (const MusicSearch::Playlist& playlist : items) {
+                MusicGrid::Card card;
+                card.key = std::to_string(playlist.id);
+                card.cover = playlist.cover;
+                card.glyph = Icon::LIST_MUSIC;
+                card.title = playlist.name;
+                card.badge = MusicRows::amount(playlist.plays);
+                card.menu = MusicMenus::playlistOpener(playlist.id, playlist.name, playlist.creator);
+                cards.push_back(std::move(card));
+            }
+            return cards;
+        }
+
+        void partTitle(const std::string& title, float left, float y) {
+            UiRender::textLine(title, left, y, PART_TITLE_H, UiTheme::textPrimary(), UiFont::BOLD,
+                               UiWidgets::TEXT_CONTROL + 1.0f);
+        }
+
+        float similarHeight(const SongInfo::Info& info, const std::vector<MusicGrid::Card>& cards, float width) {
+            float h = 0.0f;
+            if (!info.similar.empty()) {
+                h += PART_TITLE_H + PART_GAP + (float) info.similar.size() * MusicRows::ROW_H;
+            }
+            if (!cards.empty()) {
+                if (h > 0.0f) {
+                    h += PART_SPACE;
+                }
+                h += PART_TITLE_H + PART_GAP + MusicGrid::height(cards.size(), width, false);
+            }
+            return h;
+        }
+
+        void similar(std::int64_t id, const SongInfo::Info& info, const std::vector<MusicGrid::Card>& cards, float left,
+                     float right, float y, float top, float bottom, bool blocked) {
+            float width = right - left;
+            if (!info.similar.empty()) {
+                if (y + PART_TITLE_H > top && y < bottom) {
+                    partTitle("相似歌曲", left, y);
+                }
+                y += PART_TITLE_H + PART_GAP;
+                MusicRows::songs("song#similar#" + std::to_string(id), info.similar, left, y, width, top, bottom,
+                                 blocked);
+                y += (float) info.similar.size() * MusicRows::ROW_H + PART_SPACE;
+            }
+            if (!cards.empty()) {
+                if (y + PART_TITLE_H > top && y < bottom) {
+                    partTitle("包含这首歌的歌单", left, y);
+                }
+                y += PART_TITLE_H + PART_GAP;
+                int clicked = MusicGrid::draw("song#playlists#" + std::to_string(id), cards, left, y, width, top,
+                                              bottom, false, blocked);
+                if (clicked >= 0) {
+                    MainWindow::showPlaylist(info.playlists[(size_t) clicked].id);
+                }
+            }
+        }
 
         void header(const MusicSearch::Song& song, float left, float right, float y, bool blocked) {
             MusicRows::cover(song.cover, left, y, COVER, COVER_RADIUS, Icon::MUSIC);
@@ -109,6 +246,12 @@ namespace SongPage {
                 Downloads::add(song);
             }
             extraX += downloadW + BUTTON_GAP;
+            const std::string share = "分享";
+            float shareW = Page::buttonWidth(share, Icon::SHARE);
+            if (Page::button("song#share", share, extraX, actionsY, shareW, false, blocked, Icon::SHARE, BUTTON_H)) {
+                MusicMenus::shareSong(song, extraX, actionsY + BUTTON_H + 4.0f);
+            }
+            extraX += shareW + BUTTON_GAP;
             if (song.mvId > 0) {
                 const std::string mv = "MV";
                 float mvW = Page::buttonWidth(mv, Icon::VIDEO);
@@ -118,23 +261,24 @@ namespace SongPage {
             }
         }
 
-        void section(const Comments::Thread& thread, float left, float y) {
-            const std::string title = "评论";
-            UiRender::textLine(title, left, y, SECTION_H, UiTheme::textPrimary(), UiFont::BOLD, SECTION_SIZE);
-            std::string count = thread.total > 0 ? MusicRows::amount(thread.total) : std::string();
-            if (!count.empty()) {
-                float countX = left + UiFont::width(title, UiFont::BOLD, SECTION_SIZE) + 8.0f;
-                UiRender::textLine(count, countX, y, SECTION_H, UiTheme::textMuted(), UiFont::MEDIUM,
-                                   UiWidgets::TEXT_CONTROL);
+        int section(std::int64_t id, int tab, const Comments::Thread& thread, float left, float y, float width,
+                    bool blocked) {
+            Segments::Item comments{TAB_COMMENTS, "评论"};
+            if (thread.total > 0) {
+                comments.detail = MusicRows::amount(thread.total);
             }
+            std::vector<Segments::Item> items = {comments, {TAB_WIKI, "百科"}, {TAB_SIMILAR, "相似推荐"}};
+            float segY = y + (SECTION_H - Segments::HEIGHT) * 0.5f;
+            return Segments::draw("song#" + std::to_string(id), tab, items, left, segY, blocked, width);
         }
     }
 
-    void open(const MusicSearch::Song& song) {
+    void open(const MusicSearch::Song& song, bool details) {
         if (song.id <= 0) {
             return;
         }
         songs[song.id] = song;
+        tabs[song.id] = details ? TAB_WIKI : TAB_COMMENTS;
         Comments::reset(Comments::Kind::Song, song.id);
     }
 
@@ -149,11 +293,29 @@ namespace SongPage {
         float width = right - left;
         float top = Page::top();
         float bottom = MainWindow::contentBottom();
+        int tab = tabs[id];
         float sectionOffset = COVER + SECTION_GAP;
-        float bodyOffset = sectionOffset + SECTION_H + LIST_GAP;
-        float bodyH = CommentSection::height(Comments::Kind::Song, id, width);
+        float bodyOffset = sectionOffset + SECTION_H + LIST_GAP + (tab == TAB_COMMENTS ? 0.0f : PART_GAP);
+        const SongInfo::Info* info = tab == TAB_COMMENTS ? nullptr : &SongInfo::info(id);
+        std::vector<MusicGrid::Card> cards;
+        float bodyH = 0.0f;
+        bool status = false;
+        if (tab == TAB_COMMENTS) {
+            bodyH = CommentSection::height(Comments::Kind::Song, id, width);
+        } else if (tab == TAB_WIKI) {
+            bodyH = factsHeight(*info, width);
+            status = info->facts.empty();
+        } else {
+            cards = playlistCards(info->playlists);
+            bodyH = similarHeight(*info, cards, width);
+            status = info->similar.empty() && cards.empty();
+        }
+        if (status) {
+            bodyH += MusicGrid::footerHeight(true);
+        }
         float contentH = bodyOffset + bodyH + MainWindow::contentInset();
-        Page::Scroll scroll("song#" + std::to_string(id), top, bottom, contentH, left, width);
+        std::string scrollId = "song#" + std::to_string(id) + (tab == TAB_COMMENTS ? "" : "#" + std::to_string(tab));
+        Page::Scroll scroll(scrollId, top, bottom, contentH, left, width);
         bool blocked = scroll.begin();
         float y = top - scroll.offset;
         if (y + COVER > top) {
@@ -161,11 +323,26 @@ namespace SongPage {
         }
         float sectionY = y + sectionOffset;
         if (sectionY + SECTION_H > top && sectionY < bottom) {
-            section(Comments::thread(Comments::Kind::Song, id), left, sectionY);
+            tabs[id] = section(id, tab, Comments::thread(Comments::Kind::Song, id), left, sectionY, width, blocked);
         }
-        CommentSection::draw(Comments::Kind::Song, id, left, right, y + bodyOffset, top, bottom, blocked);
+        float bodyY = y + bodyOffset;
+        if (tab == TAB_COMMENTS) {
+            CommentSection::draw(Comments::Kind::Song, id, left, right, bodyY, top, bottom, blocked);
+        } else if (tab == TAB_WIKI) {
+            facts(*info, left, right, bodyY, top, bottom);
+        } else {
+            similar(id, *info, cards, left, right, bodyY, top, bottom, blocked);
+        }
+        if (status) {
+            const char* none = tab == TAB_WIKI ? "这首歌暂时没有百科信息" : "暂时没有相似推荐";
+            bool busy = info->pending > 0 || !info->loaded;
+            if (MusicGrid::footer(scrollId + "#status", info->problem, busy, true, none, left, right,
+                                  bodyY + bodyH - MusicGrid::footerHeight(true), blocked)) {
+                SongInfo::reload(id);
+            }
+        }
         scroll.end();
-        if (scroll.offset + (bottom - top) > contentH - LOAD_AHEAD) {
+        if (tab == TAB_COMMENTS && scroll.offset + (bottom - top) > contentH - LOAD_AHEAD) {
             CommentSection::loadMore(Comments::Kind::Song, id);
         }
     }

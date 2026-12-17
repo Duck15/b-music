@@ -7,6 +7,7 @@
 #include <array>
 #include <chrono>
 #include <span>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 
@@ -19,8 +20,18 @@ namespace Messages {
         constexpr long long INBOX_EVERY_MS = 10000;
         constexpr long long THREAD_EVERY_MS = 4000;
 
+        constexpr int FEED_PAGE = 30;
+
+        struct FeedState {
+            Feed feed;
+            std::int64_t cursor = -1;
+            int offset = 0;
+        };
+
         Inbox inboxState;
         std::unordered_map<std::int64_t, Thread> threads;
+        std::array<FeedState, BOX_COUNT> feeds;
+        Counts countState;
         int unreadCount = 0;
         bool counting = false;
         long long countedAt = 0;
@@ -239,6 +250,10 @@ namespace Messages {
                                 fetch(watched, false);
                             }
                             unreadCount = std::max(0, result->msg);
+                            countState.messages = unreadCount;
+                            countState.comments = std::max(0, result->comment);
+                            countState.mentions = std::max(0, result->forward);
+                            countState.notices = std::max(0, result->notice);
                         }
                     });
         }
@@ -353,7 +368,242 @@ namespace Messages {
     }
 
     int unread() {
-        return unreadCount;
+        return unreadCount + countState.comments + countState.mentions + countState.notices;
+    }
+
+    const Counts& counts() {
+        return countState;
+    }
+
+    namespace {
+        struct Prefix {
+            const char* text;
+            Target target;
+        };
+
+        constexpr Prefix THREADS[] = {{"R_SO_4_", Target::Song},  {"A_PL_0_", Target::Playlist},
+                                      {"R_AL_3_", Target::Album}, {"R_MV_5_", Target::Mv},
+                                      {"A_EV_2_", Target::Event}, {"A_DJ_1_", Target::Program}};
+
+        void aim(Notice& notice, const std::string& thread) {
+            for (const Prefix& prefix : THREADS) {
+                std::string_view head(prefix.text);
+                if (thread.size() <= head.size() || thread.compare(0, head.size(), head) != 0) {
+                    continue;
+                }
+                std::int64_t id = 0;
+                for (size_t i = head.size(); i < thread.size() && thread[i] >= '0' && thread[i] <= '9'; i++) {
+                    id = id * 10 + (thread[i] - '0');
+                }
+                if (id > 0) {
+                    notice.target = prefix.target;
+                    notice.resource = id;
+                }
+                return;
+            }
+        }
+
+        void person(Notice& notice, const b_music_base_ncm::UserInfo& user) {
+            notice.user = user.user_id > 0 ? user.user_id : 0;
+            notice.nickname = user.nickname;
+            notice.avatar = user.avatar_url;
+        }
+
+        Notice fromComment(const b_music_base_ncm::MsgCommentItem& item) {
+            Notice notice;
+            notice.key = "c" + std::to_string(item.comment_id);
+            notice.time = item.time;
+            person(notice, item.user);
+            bool toMe = item.be_replied_user.user_id > 0 && item.be_replied_user.user_id == Account::profile().userId;
+            notice.action = toMe ? "回复了你" : "发表了评论";
+            notice.text = item.content;
+            notice.quote = item.be_replied_content;
+            notice.subject = item.resource_name;
+            notice.cover = item.resource_cover;
+            aim(notice, item.thread_id);
+            return notice;
+        }
+
+        Notice fromMention(const b_music_base_ncm::MsgForwardItem& item) {
+            Notice notice;
+            notice.key = "m" + std::to_string(item.id) + "_" + std::to_string(item.time);
+            notice.time = item.time;
+            person(notice, item.from_user);
+            notice.action = "提到了你";
+            notice.text = item.comment_content;
+            notice.subject = item.resource_detail.empty() ? item.resource_name
+                                                          : item.resource_name + " - " + item.resource_detail;
+            notice.cover = item.resource_cover;
+            aim(notice, item.thread_id);
+            if (notice.target == Target::None && item.resource_type == 4 && item.resource_id > 0) {
+                notice.target = Target::Song;
+                notice.resource = item.resource_id;
+            }
+            return notice;
+        }
+
+        Notice fromNotice(const b_music_base_ncm::MsgNoticeItem& item) {
+            Notice notice;
+            notice.key = "n" + std::to_string(item.id);
+            notice.time = item.time;
+            person(notice, item.actor);
+            notice.text = item.target_name;
+            notice.cover = item.target_cover;
+            switch (item.kind) {
+                case 1:
+                    notice.action = "赞了你的动态";
+                    notice.target = Target::Event;
+                    notice.resource = item.target_id;
+                    break;
+                case 2:
+                    notice.action = "收藏了你的歌单";
+                    notice.target = Target::Playlist;
+                    notice.resource = item.target_id;
+                    break;
+                case 6:
+                    notice.action = "赞了你的评论";
+                    aim(notice, item.thread_id);
+                    break;
+                case 7:
+                    notice.action = "赞了你的声音";
+                    notice.target = Target::Program;
+                    notice.resource = item.target_id;
+                    break;
+                case 8:
+                    notice.action = "订阅了你的播客";
+                    notice.target = Target::Radio;
+                    notice.resource = item.target_id;
+                    break;
+                default:
+                    notice.action = item.action.empty() ? std::string("发来一条通知") : item.action;
+                    notice.target = notice.user > 0 ? Target::User : Target::None;
+                    notice.resource = notice.user;
+                    break;
+            }
+            return notice;
+        }
+
+        void settle(Box box, int serial, bool reset, std::vector<Notice> items, bool more, std::int64_t cursor,
+                    const std::string& problem) {
+            if (serial != generation) {
+                return;
+            }
+            FeedState& state = feeds[(size_t) box];
+            state.feed.loading = false;
+            if (!problem.empty()) {
+                state.feed.problem = problem;
+                return;
+            }
+            if (reset) {
+                state.feed.items.clear();
+                state.offset = 0;
+            }
+            for (Notice& notice : items) {
+                bool known = std::any_of(state.feed.items.begin(), state.feed.items.end(),
+                                         [&notice](const Notice& item) { return item.key == notice.key; });
+                if (!known) {
+                    state.feed.items.push_back(std::move(notice));
+                }
+            }
+            state.offset += FEED_PAGE;
+            state.cursor = cursor;
+            state.feed.more = more && !items.empty();
+            state.feed.loaded = true;
+            if (box == Box::Comments) {
+                countState.comments = 0;
+            } else if (box == Box::Mentions) {
+                countState.mentions = 0;
+            } else {
+                countState.notices = 0;
+            }
+        }
+
+        void loadFeed(Box box, bool reset) {
+            FeedState& state = feeds[(size_t) box];
+            if (state.feed.loading || !MusicApi::ready() || !Account::signedIn() || (!reset && !state.feed.more)) {
+                return;
+            }
+            state.feed.loading = true;
+            state.feed.problem.clear();
+            int serial = generation;
+            std::int64_t cursor = reset ? -1 : state.cursor;
+            int offset = reset ? 0 : state.offset;
+            std::int64_t uid = Account::profile().userId;
+            auto failed = [](const auto& result) {
+                return !result                ? MusicApi::describe(result.error())
+                        : result->code != 200 ? std::string("加载失败，请稍后重试")
+                                              : std::string();
+            };
+            if (box == Box::Comments) {
+                MusicApi::request<b_music_base_ncm::MsgCommentListResult>(
+                        [uid, cursor](MusicApi::Client& client) {
+                            return client.get_msg_comments(uid, FEED_PAGE, cursor);
+                        },
+                        [serial, reset, failed](MusicApi::Result<b_music_base_ncm::MsgCommentListResult> result) {
+                            std::string problem = failed(result);
+                            std::vector<Notice> items;
+                            std::int64_t next = -1;
+                            if (problem.empty()) {
+                                for (const b_music_base_ncm::MsgCommentItem& item : result->comments) {
+                                    items.push_back(fromComment(item));
+                                    next = item.time;
+                                }
+                            }
+                            settle(Box::Comments, serial, reset, std::move(items), problem.empty() && result->more,
+                                   next, problem);
+                        });
+            } else if (box == Box::Mentions) {
+                MusicApi::request<b_music_base_ncm::MsgForwardListResult>(
+                        [offset](MusicApi::Client& client) { return client.get_msg_forwards(FEED_PAGE, offset); },
+                        [serial, reset, failed](MusicApi::Result<b_music_base_ncm::MsgForwardListResult> result) {
+                            std::string problem = failed(result);
+                            std::vector<Notice> items;
+                            if (problem.empty()) {
+                                for (const b_music_base_ncm::MsgForwardItem& item : result->forwards) {
+                                    items.push_back(fromMention(item));
+                                }
+                            }
+                            settle(Box::Mentions, serial, reset, std::move(items), problem.empty() && result->more, -1,
+                                   problem);
+                        });
+            } else {
+                MusicApi::request<b_music_base_ncm::MsgNoticeListResult>(
+                        [cursor](MusicApi::Client& client) { return client.get_msg_notices(FEED_PAGE, cursor); },
+                        [serial, reset, failed](MusicApi::Result<b_music_base_ncm::MsgNoticeListResult> result) {
+                            std::string problem = failed(result);
+                            std::vector<Notice> items;
+                            std::int64_t next = -1;
+                            if (problem.empty()) {
+                                for (const b_music_base_ncm::MsgNoticeItem& item : result->notices) {
+                                    items.push_back(fromNotice(item));
+                                    next = item.time;
+                                }
+                                if (result->last_time > 0) {
+                                    next = result->last_time;
+                                }
+                            }
+                            settle(Box::Notices, serial, reset, std::move(items), problem.empty() && result->more, next,
+                                   problem);
+                        });
+            }
+        }
+    }
+
+    const Feed& feed(Box box) {
+        FeedState& state = feeds[(size_t) box];
+        if (!state.feed.loaded && !state.feed.loading && state.feed.problem.empty()) {
+            loadFeed(box, true);
+        }
+        return state.feed;
+    }
+
+    void refreshFeed(Box box) {
+        feeds[(size_t) box].feed.problem.clear();
+        loadFeed(box, true);
+    }
+
+    void moreFeed(Box box) {
+        loadFeed(box, false);
     }
 
     void tick(bool viewing, std::int64_t user) {
@@ -383,6 +633,8 @@ namespace Messages {
         inboxState = Inbox();
         threads.clear();
         unreadCount = 0;
+        feeds = {};
+        countState = Counts();
         counting = false;
         countedAt = 0;
         inboxAt = 0;

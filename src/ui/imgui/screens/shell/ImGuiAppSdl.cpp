@@ -5,6 +5,7 @@
 #include "ui/imgui/screens/shell/Hotkeys.h"
 #include "ui/imgui/screens/shell/Logo.h"
 #include "ui/imgui/screens/shell/SvgIcon.h"
+#include "ui/imgui/screens/player/MiniPlayer.h"
 #include "ui/imgui/screens/shell/MainWindow.h"
 #include "ui/imgui/screens/shell/Page.h"
 #include "ui/imgui/screens/shell/SdlWindow.h"
@@ -18,6 +19,7 @@
 #include "ui/imgui/screens/theme/ThemeSounds.h"
 #include "ui/imgui/theme/ThemeStyle.h"
 #include "app/music/Checkin.h"
+#include "app/player/MediaControls.h"
 #include "app/music/Together.h"
 #include "app/system/AppInfo.h"
 #include "app/system/Config.h"
@@ -195,6 +197,7 @@ namespace ImGuiApp {
         ThemeShaders::startup();
         MainWindow::init();
         Services::start();
+        MediaControls::start(nullptr);
         window.imguiContext = ImGui::GetCurrentContext();
         uint32_t iconAccent = 0;
         bool shown = false;
@@ -203,6 +206,58 @@ namespace ImGuiApp {
         bool released = false;
         double frameMs = window.refreshMs();
         int framesSinceRefresh = 0;
+
+        bool miniShown = false;
+        bool fullFramed = false;
+        bool fullMaximized = false;
+        int fullX = 0;
+        int fullY = 0;
+        int fullW = 0;
+        int fullH = 0;
+        auto applyMini = [&]() {
+            int miniW = pixels(MiniPlayer::WIDTH, scale);
+            int miniH = pixels(MiniPlayer::height(), scale);
+            if (MiniPlayer::active()) {
+                if (!miniShown) {
+                    miniShown = true;
+                    if (Appearance::rememberWindow() && window.visible() && storeWindow(window, scale)) {
+                        Config::save();
+                    }
+                    fullMaximized = window.maximized();
+                    if (fullMaximized) {
+                        SDL_RestoreWindow(window.window);
+                    }
+                    SDL_GetWindowPosition(window.window, &fullX, &fullY);
+                    fullW = window.width;
+                    fullH = window.height;
+                    fullFramed = window.framed;
+                    window.framed = false;
+                    window.resizable = false;
+                    SDL_SetWindowBordered(window.window, false);
+                    SDL_SetWindowResizable(window.window, false);
+                    SDL_SetWindowAlwaysOnTop(window.window, true);
+                }
+                window.setMinimumSize(miniW, miniH);
+                window.resize(miniW, miniH);
+                return;
+            }
+            if (!miniShown) {
+                return;
+            }
+            miniShown = false;
+            SDL_SetWindowAlwaysOnTop(window.window, false);
+            window.resizable = true;
+            window.framed = fullFramed;
+            SDL_SetWindowResizable(window.window, true);
+            SDL_SetWindowBordered(window.window, fullFramed);
+            window.setMinimumSize(pixels(MainWindow::MIN_WIDTH, scale), pixels(MainWindow::MIN_HEIGHT, scale));
+            window.resize(std::max(fullW, pixels(MainWindow::MIN_WIDTH, scale)),
+                          std::max(fullH, pixels(MainWindow::MIN_HEIGHT, scale)));
+            SDL_SetWindowPosition(window.window, fullX, fullY);
+            if (fullMaximized) {
+                window.toggleMaximize();
+            }
+        };
 
         auto frame = [&]() {
             ThemeRuntime::commit();
@@ -214,8 +269,12 @@ namespace ImGuiApp {
                 float layoutW = window.width / scale;
                 float layoutH = window.height / scale;
                 scale = next;
-                window.setMinimumSize(pixels(MainWindow::MIN_WIDTH, scale), pixels(MainWindow::MIN_HEIGHT, scale));
-                if (!window.maximized()) {
+                if (MiniPlayer::active()) {
+                    MiniPlayer::refresh();
+                } else {
+                    window.setMinimumSize(pixels(MainWindow::MIN_WIDTH, scale), pixels(MainWindow::MIN_HEIGHT, scale));
+                }
+                if (!MiniPlayer::active() && !window.maximized()) {
                     window.resize(pixels(std::max(MainWindow::MIN_WIDTH, layoutW), scale),
                                   pixels(std::max(MainWindow::MIN_HEIGHT, layoutH), scale));
                 }
@@ -281,13 +340,17 @@ namespace ImGuiApp {
                 MainWindow::closeRequested = false;
                 window.close();
             }
-            if (Appearance::rememberWindow() && window.visible() && storeWindow(window, scale)) {
+            if (MiniPlayer::takeChange()) {
+                applyMini();
+            }
+            if (Appearance::rememberWindow() && window.visible() && !MiniPlayer::active() &&
+                storeWindow(window, scale)) {
                 Config::save();
             }
         };
         bool exiting = false;
         window.onClose = [&]() {
-            if (Appearance::rememberWindow() && window.visible()) {
+            if (Appearance::rememberWindow() && window.visible() && !MiniPlayer::active()) {
                 storeWindow(window, scale);
             }
             window.hide();
@@ -349,6 +412,7 @@ namespace ImGuiApp {
         ThemeCatalog::shutdown();
         ThemeAssets::shutdown();
         ThemeShaders::shutdown();
+        MediaControls::stop();
         Together::shutdown();
         Services::stop();
         window.shutdownImGui();

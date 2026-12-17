@@ -42,8 +42,25 @@ namespace MusicRows {
         constexpr float BADGE_CUT_Y = 5.40f;
         constexpr float BADGE_CUT_R = 5.02f;
 
+        constexpr float BADGE_FONT_MIN = 8.0f;
+
         int badgeFamily(const std::string& count) {
             return count.find_first_not_of("0123456789wk+") == std::string::npos ? UiFont::DIGITS : UiFont::MEDIUM;
+        }
+
+        SvgIcon::Badge badgeOf(const std::string& count, float iconSize) {
+            float unit = iconSize / BADGE_GRID;
+            float center = BADGE_GRID * 0.5f;
+            float font = std::max(BADGE_FONT * unit, BADGE_FONT_MIN);
+            float grow = font / (BADGE_FONT * unit);
+            return SvgIcon::Badge{count,
+                                  badgeFamily(count),
+                                  font,
+                                  (BADGE_LEFT - center) * unit,
+                                  (BADGE_MIDDLE - center) * unit,
+                                  (BADGE_CUT_X - center) * unit,
+                                  (BADGE_CUT_Y - center) * unit,
+                                  BADGE_CUT_R * unit * grow};
         }
         constexpr float ICON = 40.0f;
         constexpr float ICON_RADIUS = 8.0f;
@@ -275,14 +292,8 @@ namespace MusicRows {
         if (count.empty()) {
             SvgIcon::draw(SvgIcon::Shape::Heart, cx, cy, iconSize, ink, liked);
         } else {
-            float unit = iconSize / BADGE_GRID;
-            float center = BADGE_GRID * 0.5f;
             uint32_t label = liked ? ink : UiRender::mix(UiTheme::textSecondary(), UiTheme::textPrimary(), lit);
-            SvgIcon::draw(SvgIcon::Shape::Heart, cx, cy, iconSize, ink, liked,
-                          SvgIcon::Badge{count, badgeFamily(count), BADGE_FONT * unit, (BADGE_LEFT - center) * unit,
-                                         (BADGE_MIDDLE - center) * unit, (BADGE_CUT_X - center) * unit,
-                                         (BADGE_CUT_Y - center) * unit, BADGE_CUT_R * unit},
-                          label);
+            SvgIcon::draw(SvgIcon::Shape::Heart, cx, cy, iconSize, ink, liked, badgeOf(count, iconSize), label);
         }
         if (hovered) {
             UiCursor::hand();
@@ -306,18 +317,45 @@ namespace MusicRows {
         if (count.empty()) {
             SvgIcon::draw(SvgIcon::Shape::Comment, cx, cy, iconSize, ink);
         } else {
-            float unit = iconSize / BADGE_GRID;
-            float center = BADGE_GRID * 0.5f;
             uint32_t label = UiRender::mix(UiTheme::textSecondary(), UiTheme::textPrimary(), lit);
-            SvgIcon::draw(SvgIcon::Shape::Comment, cx, cy, iconSize, ink, false,
-                          SvgIcon::Badge{count, badgeFamily(count), BADGE_FONT * unit, (BADGE_LEFT - center) * unit,
-                                         (BADGE_MIDDLE - center) * unit, (BADGE_CUT_X - center) * unit,
-                                         (BADGE_CUT_Y - center) * unit, BADGE_CUT_R * unit},
-                          label);
+            SvgIcon::draw(SvgIcon::Shape::Comment, cx, cy, iconSize, ink, false, badgeOf(count, iconSize), label);
         }
         if (hovered) {
             UiCursor::hand();
             Page::tooltip("评论", x, y, GLYPH_HIT, GLYPH_HIT);
+        }
+        if (!blocked && NewUi::click(x, y, GLYPH_HIT, GLYPH_HIT)) {
+            UiSound::request(UiSound::TICK);
+            return true;
+        }
+        return false;
+    }
+
+    float badgeReach(const std::string& count, float size) {
+        if (count.empty()) {
+            return 0.0f;
+        }
+        SvgIcon::Badge badge = badgeOf(count, size * 1.15f);
+        return badge.left + UiFont::width(count, badge.family, badge.size);
+    }
+
+    bool badgeButton(const std::string& id, int shape, const std::string& hint, const std::string& count, float cx,
+                     float cy, float size, uint32_t rest, uint32_t hover, bool blocked) {
+        float x = cx - GLYPH_HIT * 0.5f;
+        float y = cy - GLYPH_HIT * 0.5f;
+        bool hovered = !blocked && NewUi::hit(x, y, GLYPH_HIT, GLYPH_HIT);
+        float lit = UiState::motion(id + "#hover", hovered ? 1.0f : 0.0f, 20.0f);
+        uint32_t ink = UiRender::mix(rest, hover, lit);
+        float iconSize = size * 1.15f;
+        if (count.empty()) {
+            SvgIcon::draw((SvgIcon::Shape) shape, cx, cy, iconSize, ink);
+        } else {
+            uint32_t label = UiRender::mix(UiTheme::textSecondary(), UiTheme::textPrimary(), lit);
+            SvgIcon::draw((SvgIcon::Shape) shape, cx, cy, iconSize, ink, false, badgeOf(count, iconSize), label);
+        }
+        if (hovered) {
+            UiCursor::hand();
+            Page::tooltip(hint, x, y, GLYPH_HIT, GLYPH_HIT);
         }
         if (!blocked && NewUi::click(x, y, GLYPH_HIT, GLYPH_HIT)) {
             UiSound::request(UiSound::TICK);
