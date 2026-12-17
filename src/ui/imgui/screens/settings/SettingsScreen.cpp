@@ -730,10 +730,10 @@ namespace SettingsScreen {
                     [](bool on) { Appearance::setRememberWindow(on); }, y, blocked);
             y += Page::ROW_H;
 
-            Page::label("隐藏侧栏社区", y);
+            Page::label("隐藏社区功能", y);
             toggle(
-                    "settings#hideSidebarCommunity", [] { return Appearance::hideSidebarCommunity(); },
-                    [](bool on) { Appearance::setHideSidebarCommunity(on); }, y, blocked);
+                    "settings#hideCommunity", [] { return Appearance::hideCommunity(); },
+                    [](bool on) { Appearance::setHideCommunity(on); }, y, blocked);
         }
 
         void closeRows(float y, bool blocked) {
