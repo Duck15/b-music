@@ -1519,8 +1519,8 @@ namespace Player {
         return preferred;
     }
 
-    bool canSetQuality(Quality value, bool download) {
-        return Account::canUseQuality((AudioLevel) value, download);
+    bool canSetQuality(Quality value) {
+        return Account::canUseQuality((AudioLevel) value);
     }
 
     void setQuality(Quality value) {

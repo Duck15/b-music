@@ -68,11 +68,8 @@ namespace MusicApi {
         if (!instance || !tasks || !work) {
             return;
         }
-        tasks->run(
-                [target = instance, work = std::move(work)](std::stop_token stop) {
-                    return work(*target, stop);
-                },
-                std::move(fail));
+        tasks->run([target = instance, work = std::move(work)](std::stop_token stop) { return work(*target, stop); },
+                   std::move(fail));
     }
 
     bool hasSession() {

@@ -1351,6 +1351,10 @@ namespace MainWindow {
         navigate(detailPage(DETAIL_DAILY, 1));
     }
 
+    void showSettings() {
+        navigate(PAGE_SETTINGS);
+    }
+
     void showAlbum(std::int64_t id) {
         if (id > 0) {
             navigate(detailPage(DETAIL_ALBUM, id));

@@ -279,8 +279,7 @@ namespace SvgIcon {
         std::string chevronFlipSource(float open, int pixels, float stroke) {
             float angle = 180.0f * open;
             char body[160];
-            std::snprintf(body, sizeof(body),
-                          "<path transform=\"rotate(%.3f 12 12)\" d=\"m18 15-6-6-6 6\"/>", angle);
+            std::snprintf(body, sizeof(body), "<path transform=\"rotate(%.3f 12 12)\" d=\"m18 15-6-6-6 6\"/>", angle);
             return R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width=")" +
                     strokeFor(pixels, stroke) + R"(" stroke-linecap="round" stroke-linejoin="round">)" + body +
                     "</svg>";

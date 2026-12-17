@@ -10,8 +10,10 @@
 #include "ui/imgui/screens/account/LoginDialog.h"
 #include "ui/imgui/screens/music/MusicMenus.h"
 #include "ui/imgui/screens/music/MusicRows.h"
+#include "ui/imgui/screens/player/PlayerTools.h"
 #include "ui/imgui/screens/player/QueuePanel.h"
 #include "ui/imgui/screens/player/TogetherPanel.h"
+#include "ui/imgui/screens/settings/SettingsScreen.h"
 #include "ui/imgui/screens/lyrics/LyricsPage.h"
 #include "ui/imgui/screens/player/VolumePopup.h"
 #include "ui/imgui/screens/shell/MainWindow.h"
@@ -35,7 +37,6 @@
 #include "imgui.h"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstdio>
 #include <unordered_map>
@@ -366,24 +367,11 @@ namespace PlayerBar {
 
         void right(const MusicSearch::Song& song, float start, float end, float cy, bool blocked);
 
-        enum class Tool {
-            Dislike,
-            Like,
-            Comment,
-            DesktopLyrics,
-            Together,
-            Speed,
-            Quality,
-            Volume
-        };
+        using Tool = PlayerTools::Tool;
+        using Place = PlayerTools::Place;
 
-        constexpr std::array<Tool, 8> DISPLAY_ORDER = {
-                Tool::Dislike, Tool::Like, Tool::Comment, Tool::DesktopLyrics,
-                Tool::Together, Tool::Speed, Tool::Quality, Tool::Volume};
-
-        constexpr std::array<Tool, 8> PRIORITY = {
-                Tool::Like, Tool::Comment, Tool::Volume, Tool::Quality,
-                Tool::Speed, Tool::DesktopLyrics, Tool::Together, Tool::Dislike};
+        constexpr Tool PRIORITY[] = {Tool::Like,  Tool::Comment,       Tool::Volume,   Tool::Quality,
+                                     Tool::Speed, Tool::DesktopLyrics, Tool::Together, Tool::Dislike};
 
         struct RectBox {
             float x = 0.0f;
@@ -413,7 +401,8 @@ namespace PlayerBar {
         std::string toolBadge(Tool tool, const MusicSearch::Song& song) {
             switch (tool) {
                 case Tool::Like: return Player::likes();
-                case Tool::Comment: return song.id > 0 ? Comments::countLabel(Comments::Kind::Song, song.id) : std::string();
+                case Tool::Comment:
+                    return song.id > 0 ? Comments::countLabel(Comments::Kind::Song, song.id) : std::string();
                 case Tool::Speed: return normalSpeed() ? std::string() : speedLabel(Player::speed());
                 default: return std::string();
             }
@@ -439,15 +428,45 @@ namespace PlayerBar {
             return std::find(items.begin(), items.end(), target) != items.end();
         }
 
-        std::vector<Tool> sortDisplayOrder(const std::vector<Tool>& items) {
+        std::vector<Tool> inUserOrder(const std::vector<Tool>& items) {
             std::vector<Tool> sorted;
             sorted.reserve(items.size());
-            for (Tool tool : DISPLAY_ORDER) {
-                if (containsTool(items, tool)) {
-                    sorted.push_back(tool);
+            for (const PlayerTools::Entry& entry : PlayerTools::entries()) {
+                if (containsTool(items, entry.tool)) {
+                    sorted.push_back(entry.tool);
                 }
             }
             return sorted;
+        }
+
+        SvgIcon::Shape toolShape(Tool tool) {
+            if (tool == Tool::Volume) {
+                return volumeShape(Player::muted() || Player::volume() <= 0.0f);
+            }
+            return (SvgIcon::Shape) PlayerTools::shape(tool);
+        }
+
+        bool usable(Tool tool, const MusicSearch::Song& song) {
+            switch (tool) {
+                case Tool::DesktopLyrics: return DesktopLyrics::supported();
+                case Tool::Like:
+                case Tool::Comment: return song.id > 0;
+                case Tool::Dislike: return song.id > 0 && Player::mode() == Player::Mode::Roam;
+                default: return true;
+            }
+        }
+
+        void customize(float start, float end, float cy, bool blocked) {
+            if (blocked || !NewUi::rightClick || !NewUi::hit(start, cy - HIT * 0.5f, end - start, HIT)) {
+                return;
+            }
+            NewUi::rightClick = false;
+            NewUi::closeMenu();
+            closeOverflow();
+            MenuItems items;
+            items.push_back(ActionMenuItem::make("自定义播放栏按钮", Icon::SETTINGS,
+                                                 [] { SettingsScreen::showPlayerTools(); }));
+            NewUi::openMenu("menu#playerTools", items, NewUi::mouseX, NewUi::mouseY);
         }
 
         void drawInlineTool(Tool tool, const MusicSearch::Song& song, float x, float cy, bool blocked) {
@@ -473,7 +492,8 @@ namespace PlayerBar {
                     break;
                 }
                 case Tool::Quality: {
-                    std::string label = Player::level().empty() ? Player::qualityName(Player::quality()) : Player::level();
+                    std::string label =
+                            Player::level().empty() ? Player::qualityName(Player::quality()) : Player::level();
                     bool menuOpen = NewUi::menuOwner == QUALITY_MENU;
                     if (MusicRows::shapeButton("player#quality", (int) SvgIcon::Shape::Quality, "音质：" + label, x, cy,
                                                ICON_SIZE, menuOpen ? UiTheme::textPrimary() : UiTheme::textMuted(),
@@ -482,9 +502,7 @@ namespace PlayerBar {
                     }
                     break;
                 }
-                case Tool::Speed:
-                    speedButton(x, cy, blocked);
-                    break;
+                case Tool::Speed: speedButton(x, cy, blocked); break;
                 case Tool::Together: {
                     TogetherPanel::setAnchor(x, cy - HIT * 0.5f - 4.0f);
                     bool together = Together::active();
@@ -613,7 +631,8 @@ namespace PlayerBar {
             switch (tool) {
                 case Tool::Volume: return "音量";
                 case Tool::Quality: {
-                    std::string label = Player::level().empty() ? Player::qualityName(Player::quality()) : Player::level();
+                    std::string label =
+                            Player::level().empty() ? Player::qualityName(Player::quality()) : Player::level();
                     return "音质：" + label;
                 }
                 case Tool::Speed: return "倍速播放";
@@ -664,41 +683,12 @@ namespace PlayerBar {
             float shift = std::max(0.0f, reach - ICON_SIZE * 1.15f * 0.5f) * 0.5f;
             float cx = cellX + cellW * 0.5f - shift;
             float cy = cellY + cellH * 0.5f;
-            float iconSize = ICON_SIZE * 1.15f;
             bool liked = tool == Tool::Like && Library::likes(overflowSong.id);
             uint32_t rest = active ? UiTheme::textPrimary() : UiTheme::textMuted();
             uint32_t ink = liked ? UiRender::mix(UiTheme::danger(), 0xFFFFFFFFu, 0.12f * lit)
                                  : UiRender::mix(rest, UiTheme::textPrimary(), lit);
-            SvgIcon::Shape shape = SvgIcon::Shape::Heart;
-            switch (tool) {
-                case Tool::Volume: shape = volumeShape(Player::muted() || Player::volume() <= 0.0f); break;
-                case Tool::Quality: shape = SvgIcon::Shape::Quality; break;
-                case Tool::Speed: shape = SvgIcon::Shape::Gauge; break;
-                case Tool::Together: shape = SvgIcon::Shape::Headphones; break;
-                case Tool::DesktopLyrics: shape = SvgIcon::Shape::Captions; break;
-                case Tool::Comment: shape = SvgIcon::Shape::Comment; break;
-                case Tool::Like: shape = SvgIcon::Shape::Heart; break;
-                case Tool::Dislike: shape = SvgIcon::Shape::ThumbsDown; break;
-            }
-            if (badge.empty()) {
-                SvgIcon::draw(shape, cx, cy, iconSize, ink, liked);
-            } else {
-                uint32_t label = liked ? ink : UiRender::mix(UiTheme::textSecondary(), UiTheme::textPrimary(), lit);
-                float unit = iconSize / 24.0f;
-                float font = std::max(9.0f * unit, 8.0f);
-                float grow = font / (9.0f * unit);
-                int family = badge.find_first_not_of("0123456789wk+") == std::string::npos ? UiFont::DIGITS
-                                                                                            : UiFont::MEDIUM;
-                SvgIcon::Badge desc{badge,
-                                    family,
-                                    font,
-                                    (17.6f - 12.0f) * unit,
-                                    (5.7f - 12.0f) * unit,
-                                    (20.6f - 12.0f) * unit,
-                                    (5.4f - 12.0f) * unit,
-                                    5.02f * unit * grow};
-                SvgIcon::draw(shape, cx, cy, iconSize, ink, liked, desc, label);
-            }
+            uint32_t label = liked ? ink : UiRender::mix(UiTheme::textSecondary(), UiTheme::textPrimary(), lit);
+            MusicRows::badgeIcon((int) toolShape(tool), cx, cy, ICON_SIZE, ink, liked, badge, label);
             if (tool == Tool::Together && Together::room().stage == Together::Stage::Live) {
                 UiRender::circle(cx + ICON_SIZE * 0.55f, cy - ICON_SIZE * 0.55f, 3.0f, UiTheme::textPrimary());
             }
@@ -714,9 +704,7 @@ namespace PlayerBar {
             }
             UiSound::request(UiSound::TICK);
             switch (tool) {
-                case Tool::DesktopLyrics:
-                    DesktopLyrics::setEnabled(!DesktopLyrics::enabled());
-                    break;
+                case Tool::DesktopLyrics: DesktopLyrics::setEnabled(!DesktopLyrics::enabled()); break;
                 case Tool::Like:
                     if (!Account::signedIn()) {
                         closeOverflow();
@@ -808,55 +796,37 @@ namespace PlayerBar {
         }
 
         void right(const MusicSearch::Song& song, float start, float end, float cy, bool blocked) {
-            std::vector<Tool> available;
-            for (Tool tool : DISPLAY_ORDER) {
-                if (tool == Tool::DesktopLyrics && !DesktopLyrics::supported()) {
+            customize(start, end, cy, blocked);
+            std::vector<Tool> shown;
+            std::vector<Tool> folded;
+            for (const PlayerTools::Entry& entry : PlayerTools::entries()) {
+                if (entry.place == Place::Hidden || !usable(entry.tool, song)) {
                     continue;
                 }
-                if ((tool == Tool::Comment || tool == Tool::Like) && song.id <= 0) {
-                    continue;
-                }
-                if (tool == Tool::Dislike && (song.id <= 0 || Player::mode() != Player::Mode::Roam)) {
-                    continue;
-                }
-                available.push_back(tool);
+                (entry.place == Place::Bar ? shown : folded).push_back(entry.tool);
             }
             float avail = std::max(0.0f, end - start);
-            if (rowWidth(available, song, false) <= avail) {
-                overflowItems.clear();
-                closeOverflow();
-                if (available.empty()) {
-                    return;
+            std::vector<Tool> visible = shown;
+            if (rowWidth(shown, song, !folded.empty()) > avail) {
+                visible.clear();
+                for (Tool tool : PRIORITY) {
+                    if (!containsTool(shown, tool)) {
+                        continue;
+                    }
+                    std::vector<Tool> candidate = visible;
+                    candidate.push_back(tool);
+                    candidate = inUserOrder(candidate);
+                    if (rowWidth(candidate, song, true) > avail) {
+                        break;
+                    }
+                    visible = std::move(candidate);
                 }
-                float x = end - rightExtent(toolBadge(available.back(), song));
-                for (int i = (int) available.size() - 1; i >= 0; i--) {
-                    drawInlineTool(available[(size_t) i], song, x, cy, blocked);
-                    if (i > 0) {
-                        x -= stepFor(toolBadge(available[(size_t) (i - 1)], song));
+                for (Tool tool : shown) {
+                    if (!containsTool(visible, tool)) {
+                        folded.push_back(tool);
                     }
                 }
-                return;
-            }
-            std::vector<Tool> chosen;
-            for (Tool tool : PRIORITY) {
-                if (!containsTool(available, tool)) {
-                    continue;
-                }
-                std::vector<Tool> candidate = chosen;
-                candidate.push_back(tool);
-                candidate = sortDisplayOrder(candidate);
-                if (rowWidth(candidate, song, true) <= avail) {
-                    chosen = std::move(candidate);
-                } else {
-                    break;
-                }
-            }
-            std::vector<Tool> visible = sortDisplayOrder(chosen);
-            std::vector<Tool> folded;
-            for (Tool tool : available) {
-                if (!containsTool(visible, tool)) {
-                    folded.push_back(tool);
-                }
+                folded = inUserOrder(folded);
             }
             float firstVisibleX = end;
             if (!visible.empty()) {
@@ -868,6 +838,11 @@ namespace PlayerBar {
                         x -= stepFor(toolBadge(visible[(size_t) (i - 1)], song));
                     }
                 }
+            }
+            if (folded.empty()) {
+                overflowItems.clear();
+                closeOverflow();
+                return;
             }
             float toggleX = visible.empty() ? end - HIT * 0.5f : firstVisibleX - TOOL_STEP;
             if (containsTool(folded, Tool::Volume)) {
@@ -888,7 +863,8 @@ namespace PlayerBar {
             float flip = UiState::motion("player#overflow#flip", overflowOpened ? 1.0f : 0.0f, 16.0f);
             bool active = overflowOpened || overflowSubmenuOpen(folded);
             uint32_t rest = active ? UiTheme::textPrimary() : UiTheme::textMuted();
-            SvgIcon::chevronFlip(flip, toggleX, cy, ICON_SIZE * 1.15f, UiRender::mix(rest, UiTheme::textPrimary(), lit));
+            SvgIcon::chevronFlip(flip, toggleX, cy, ICON_SIZE * 1.15f,
+                                 UiRender::mix(rest, UiTheme::textPrimary(), lit));
             if (containsTool(folded, Tool::Together) && Together::room().stage == Together::Stage::Live) {
                 UiRender::circle(toggleX + ICON_SIZE * 0.55f, cy - ICON_SIZE * 0.55f, 3.0f, UiTheme::textPrimary());
             }

@@ -26,6 +26,7 @@ namespace Account {
         struct QualityState {
             AccountQualityRights rights;
             std::uint64_t session = 0;
+            bool loaded = false;
             Clock::time_point refreshAt;
         };
 
@@ -123,7 +124,11 @@ namespace Account {
         if (quality.session == session && Clock::now() < quality.refreshAt) {
             return;
         }
-        quality = {{}, session, Clock::time_point::max()};
+        if (quality.session != session) {
+            quality = {};
+            quality.session = session;
+        }
+        quality.refreshAt = Clock::time_point::max();
         unsigned serial = ++qualitySerial;
         MusicApi::request<AccountQualityRights>(
                 [](MusicApi::Client& client) { return client.get_account_quality_rights(); },
@@ -135,6 +140,7 @@ namespace Account {
                     milliseconds delay = seconds(5);
                     if (result) {
                         quality.rights = *result;
+                        quality.loaded = true;
                         if (result->complete) {
                             delay = minutes(5);
                         }
@@ -146,22 +152,23 @@ namespace Account {
                 });
     }
 
-    bool canUseQuality(b_music_base_ncm::AudioLevel level, bool download) {
+    bool canUseQuality(b_music_base_ncm::AudioLevel level) {
+        using b_music_base_ncm::AudioLevel;
         using b_music_base_ncm::QualityAccess;
-        if (!signedIn() || restoring() || quality.session != MusicApi::sessionId() ||
-            Clock::now() >= quality.refreshAt) {
+        if (!signedIn() || restoring()) {
             return true;
         }
-        const auto& rights = quality.rights;
         auto index = (size_t) level;
-        if (index >= rights.general.size()) {
-            return false;
+        if (level > AudioLevel::Hires && quality.loaded && quality.session == MusicApi::sessionId() &&
+            index < quality.rights.levels.size() && quality.rights.levels[index] != QualityAccess::Unknown) {
+            return quality.rights.levels[index] == QualityAccess::Allowed;
         }
-        auto access = download ? rights.download[index] : QualityAccess::Unknown;
-        if (access == QualityAccess::Unknown) {
-            access = rights.general[index];
+        switch (current.membership) {
+            case Membership::Free: return level <= AudioLevel::Exhigh;
+            case Membership::Package: return level <= AudioLevel::Lossless;
+            case Membership::Vip: return level <= AudioLevel::Jyeffect;
+            default: return true;
         }
-        return access != QualityAccess::Denied;
     }
 
     void openWeb(const std::string& path) {

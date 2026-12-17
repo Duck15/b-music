@@ -44,43 +44,25 @@ constexpr std::pair<int, AudioLevel> quality_resources[] = {
     {31, AudioLevel::Jymaster}};
 
 Result<AccountQualityRights> parse_quality_rights(const nlohmann::json &doc) {
-  if (!doc.contains("code") || !doc["code"].is_number_integer() ||
-      doc["code"] != 200 || !doc.contains("data") || !doc["data"].is_array()) {
+  const auto data = doc.find("data");
+  if (j_int(doc, "code", -1) != 200 || data == doc.end() || !data->is_array()) {
     return make_error(Errc::ApiError, "Invalid quality rights response",
                       "get_account_quality_rights");
   }
 
   using namespace std::chrono;
-  const auto now =
+  const std::int64_t now =
       duration_cast<milliseconds>(system_clock::now().time_since_epoch())
           .count();
   AccountQualityRights out{};
   out.complete = true;
   for (const auto &[type, level] : quality_resources) {
-    const nlohmann::json *match = nullptr;
-    for (const auto &item : doc["data"]) {
-      if (!item.contains("resourceType") ||
-          !item["resourceType"].is_number_integer() ||
-          item["resourceType"] != type || !item.contains("resourceId") ||
-          !item["resourceId"].is_number_integer() || item["resourceId"] != 0) {
-        continue;
-      }
-      if (match) {
-        match = nullptr;
-        break;
-      }
-      match = &item;
-    }
-    if (!match || !match->contains("canUse") ||
-        !(*match)["canUse"].is_boolean()) {
-      out.complete = false;
-      continue;
-    }
-    const auto invalid = [&](const char *key) {
-      return match->contains(key) && !(*match)[key].is_number_integer();
-    };
-    if (invalid("expireTime") || invalid("leftTime") || invalid("userSrc") ||
-        invalid("trialStatus")) {
+    const auto match = std::find_if(
+        data->begin(), data->end(), [type = type](const nlohmann::json &item) {
+          return j_int(item, "resourceType", -1) == type &&
+                 j_i64(item, "resourceId", -1) == 0;
+        });
+    if (match == data->end() || !match->contains("canUse")) {
       out.complete = false;
       continue;
     }
@@ -101,7 +83,7 @@ Result<AccountQualityRights> parse_quality_rights(const nlohmann::json &doc) {
         (j_int(*match, "trialStatus", 0) != 2 || (left <= 0 && expiry <= 0))) {
       continue;
     }
-    out.general[static_cast<std::size_t>(level)] =
+    out.levels[static_cast<std::size_t>(level)] =
         usable ? QualityAccess::Allowed : QualityAccess::Denied;
   }
   return out;
