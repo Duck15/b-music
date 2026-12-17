@@ -428,6 +428,7 @@ namespace LyricsPage {
         wanted = true;
         QueuePanel::close();
         VolumePopup::close();
+        PlayerBar::closeOverflow();
         NewUi::closeMenu();
         UiInput::focused.clear();
     }
