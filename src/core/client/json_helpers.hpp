@@ -458,6 +458,8 @@ inline DjRadioInfo parse_dj_radio(const nlohmann::json &dj) {
   out.program_count = j_int(dj, "programCount", 0);
   out.sub_count = j_i64(dj, "subCount", 0);
   out.subed = j_bool(dj, "subed", false);
+  out.play_count = j_i64(dj, "playCount", 0);
+  out.rcmd_text = j_str(dj, "rcmdText", j_str(dj, "rcmdtext"));
   if (dj.contains("dj") && dj["dj"].is_object()) {
     out.dj = parse_user_info(dj["dj"]);
   }

@@ -21,6 +21,7 @@
 #include "ui/imgui/theme/ThemeStyle.h"
 #include "app/player/Player.h"
 #include "app/music/Checkin.h"
+#include "app/music/Together.h"
 #include "app/system/AppInfo.h"
 #include "app/system/Config.h"
 #include "app/system/Json.h"
@@ -732,6 +733,7 @@ namespace ImGuiApp {
         ThemeCatalog::shutdown();
         ThemeAssets::shutdown();
         ThemeShaders::shutdown();
+        Together::shutdown();
         Services::stop();
         ImGui_ImplOpenGL3_Shutdown();
         ImGui_ImplWin32_Shutdown();

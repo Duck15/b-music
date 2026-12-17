@@ -17,6 +17,7 @@
 #include "ui/imgui/screens/music/MusicRows.h"
 #include "ui/imgui/screens/shell/MainWindow.h"
 #include "ui/imgui/screens/shell/Page.h"
+#include "ui/imgui/screens/user/UserPage.h"
 #include "ui/imgui/theme/ThemeStyle.h"
 #include "ui/imgui/value/Bind.h"
 #include "ui/imgui/widget/ToggleWidget.h"
@@ -213,15 +214,20 @@ namespace AccountPage {
             }
         }
 
-        void stats(const Users::Detail& detail, float x, float y) {
+        void stats(const Users::Detail& detail, float x, float y, bool blocked) {
             struct Stat {
                 const char* label;
                 std::int64_t value;
             };
             const Stat items[] = {{"关注", detail.follows}, {"粉丝", detail.fans}, {"听歌", detail.listened}};
             float column = (WIDTH - 24.0f) / 3.0f;
+            int clicked = -1;
             for (int i = 0; i < 3; i++) {
-                float center = x + 12.0f + column * ((float) i + 0.5f);
+                float left = x + 12.0f + column * (float) i;
+                float center = left + column * 0.5f;
+                bool hovered = !blocked && NewUi::hit(left, y, column, STATS_H);
+                UiWidgets::menuRowHover("account#stat" + std::to_string(i), left - 6.0f, y, column + 12.0f, STATS_H,
+                                        hovered);
                 std::string number = !detail.loaded ? std::string("-")
                         : items[i].value > 0        ? MusicRows::amount(items[i].value)
                                                     : std::string("0");
@@ -231,6 +237,20 @@ namespace AccountPage {
                 float labelW = UiFont::width(items[i].label, UiFont::MEDIUM, UiWidgets::TEXT_SMALL);
                 UiRender::textY(items[i].label, center - labelW * 0.5f, y + 27.0f, 16.0f, UiTheme::textMuted(),
                                 UiFont::MEDIUM, UiWidgets::TEXT_SMALL);
+                if (!blocked && NewUi::click(left, y, column, STATS_H)) {
+                    clicked = i;
+                }
+            }
+            if (clicked < 0) {
+                return;
+            }
+            UiSound::request(UiSound::TICK);
+            std::int64_t id = Account::profile().userId;
+            close();
+            if (clicked == 2) {
+                MainWindow::showRecord(id);
+            } else {
+                UserPage::show(id, clicked == 0 ? UserPage::Section::Follows : UserPage::Section::Fans);
             }
         }
 
@@ -442,7 +462,7 @@ namespace AccountPage {
             float y = py + 4.0f;
             header(profile, detail, px, y, blocked);
             y += HEADER_H;
-            stats(detail, px, y);
+            stats(detail, px, y, blocked);
             y += STATS_H;
             separator(px, y);
             y += SEPARATOR_H;

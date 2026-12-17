@@ -38,6 +38,8 @@ namespace MusicRows {
         std::int64_t album = 0;
         std::int64_t artist = 0;
         std::int64_t user = 0;
+        std::int64_t radio = 0;
+        std::int64_t voice = 0;
         std::vector<std::int64_t> artistIds;
         std::vector<std::string> artistNames;
         std::int64_t albumLink = 0;

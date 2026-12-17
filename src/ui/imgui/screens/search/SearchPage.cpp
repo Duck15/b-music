@@ -3,6 +3,7 @@
 #include "app/music/Account.h"
 #include "app/music/Library.h"
 #include "app/music/MusicSearch.h"
+#include "app/music/Podcasts.h"
 #include "app/player/Player.h"
 #include "ui/imgui/screens/account/LoginDialog.h"
 #include "ui/imgui/screens/shell/Covers.h"
@@ -234,6 +235,7 @@ namespace SearchPage {
                         row.extra = joined({counted(podcast.programs, "期"), podcast.description});
                         row.stat = amount(podcast.subscribers);
                         row.statGlyph = Icon::USER;
+                        row.radio = podcast.id;
                         rows.push_back(std::move(row));
                     }
                     break;
@@ -246,6 +248,7 @@ namespace SearchPage {
                         row.title = voice.name;
                         row.detail = voice.host;
                         row.stat = clock(voice.durationMs);
+                        row.voice = voice.id;
                         rows.push_back(std::move(row));
                     }
                     break;
@@ -261,8 +264,11 @@ namespace SearchPage {
                 return;
             }
             const Row& item = items[(size_t) clicked];
-            if (item.playlist > 0 || item.mv > 0 || item.album > 0 || item.artist > 0 || item.user > 0) {
+            if (item.playlist > 0 || item.mv > 0 || item.album > 0 || item.artist > 0 || item.user > 0 ||
+                item.radio > 0) {
                 MusicRows::open(item);
+            } else if (item.voice > 0 && MusicRows::doubled()) {
+                Podcasts::playProgram(item.voice);
             } else if (item.song > 0 && songs != nullptr && MusicRows::doubled() && (size_t) clicked < songs->size()) {
                 Player::play(*songs, (size_t) clicked);
             }

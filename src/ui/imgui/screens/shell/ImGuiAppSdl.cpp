@@ -18,6 +18,7 @@
 #include "ui/imgui/screens/theme/ThemeSounds.h"
 #include "ui/imgui/theme/ThemeStyle.h"
 #include "app/music/Checkin.h"
+#include "app/music/Together.h"
 #include "app/system/AppInfo.h"
 #include "app/system/Config.h"
 #include "app/system/Json.h"
@@ -348,6 +349,7 @@ namespace ImGuiApp {
         ThemeCatalog::shutdown();
         ThemeAssets::shutdown();
         ThemeShaders::shutdown();
+        Together::shutdown();
         Services::stop();
         window.shutdownImGui();
         ImGui::DestroyContext();

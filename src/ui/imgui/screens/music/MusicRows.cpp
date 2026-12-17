@@ -473,6 +473,7 @@ namespace MusicRows {
         const MusicSearch::Song* playing = Player::current();
         bool active = playing != nullptr &&
                 ((item.song > 0 && playing->id == item.song && (!item.local || playing->file == item.track->file)) ||
+                 (item.voice > 0 && playing->id == item.voice) ||
                  (item.local && item.track && !item.track->file.empty() && playing->file == item.track->file));
         float titleW = marked(item.title, highlight, textX, titleY, 20.0f, limit - textX, UiWidgets::TEXT_BODY,
                               active ? UiTheme::accentText() : UiTheme::textPrimary(), UiFont::MEDIUM);
@@ -605,6 +606,8 @@ namespace MusicRows {
             MainWindow::showArtist(item.artist);
         } else if (item.user > 0) {
             MainWindow::showUser(item.user);
+        } else if (item.radio > 0) {
+            MainWindow::showRadio(item.radio);
         }
     }
 

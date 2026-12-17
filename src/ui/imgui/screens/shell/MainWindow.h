@@ -45,6 +45,8 @@ namespace MainWindow {
     void showArtist(std::int64_t id);
     void showUser(std::int64_t id);
     void showRecord(std::int64_t id);
+    void showRadio(std::int64_t id);
+    void showMessages(std::int64_t user);
     void togglePlayback();
     void pausePlayback();
     void skip(bool forward);

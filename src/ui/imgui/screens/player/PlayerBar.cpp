@@ -4,11 +4,13 @@
 #include "app/music/Account.h"
 #include "app/music/Comments.h"
 #include "app/music/Library.h"
+#include "app/music/Together.h"
 #include "app/player/Player.h"
 #include "app/system/Config.h"
 #include "ui/imgui/screens/account/LoginDialog.h"
 #include "ui/imgui/screens/music/MusicRows.h"
 #include "ui/imgui/screens/player/QueuePanel.h"
+#include "ui/imgui/screens/player/TogetherPanel.h"
 #include "ui/imgui/screens/lyrics/LyricsPage.h"
 #include "ui/imgui/screens/player/VolumePopup.h"
 #include "ui/imgui/screens/shell/MainWindow.h"
@@ -308,9 +310,26 @@ namespace PlayerBar {
                                        UiTheme::textPrimary(), blocked)) {
                 qualityMenu(qualityX + HIT * 0.5f, cy - HIT * 0.5f - 4.0f);
             }
-            float lyricsX = qualityX;
+            float togetherX = qualityX - HIT - 4.0f;
+            TogetherPanel::setAnchor(togetherX, cy - HIT * 0.5f - 4.0f);
+            bool together = Together::active();
+            bool togetherLit = together || TogetherPanel::isOpen();
+            if (MusicRows::shapeButton("player#together", (int) SvgIcon::Shape::Headphones,
+                                       together ? "一起听中" : "一起听", togetherX, cy, ICON_SIZE,
+                                       togetherLit ? UiTheme::textPrimary() : UiTheme::textMuted(),
+                                       UiTheme::textPrimary(), blocked)) {
+                if (!Account::signedIn()) {
+                    LoginDialog::open();
+                } else {
+                    TogetherPanel::toggle();
+                }
+            }
+            if (Together::room().stage == Together::Stage::Live) {
+                UiRender::circle(togetherX + ICON_SIZE * 0.55f, cy - ICON_SIZE * 0.55f, 3.0f, UiTheme::textPrimary());
+            }
+            float lyricsX = togetherX;
             if (DesktopLyrics::supported()) {
-                lyricsX = qualityX - HIT - 4.0f;
+                lyricsX = togetherX - HIT - 4.0f;
                 bool desktop = DesktopLyrics::enabled();
                 if (MusicRows::shapeButton("player#desktopLyrics", (int) SvgIcon::Shape::Captions,
                                            desktop ? "关闭桌面歌词" : "打开桌面歌词", lyricsX, cy, ICON_SIZE,

@@ -124,6 +124,7 @@ namespace UiFont {
     Slot slot(int family, float size);
     Slot drawSlot(int family, float size);
     float width(const std::string& text, int family, float size);
+    float inkCenter(const std::string& text, int family, float size);
     Raster raster(const std::string& text, int family, float size);
     std::string fitEnd(const std::string& text, int family, float size, float available);
     float baselineOffset(const std::string& text, int family, float size);

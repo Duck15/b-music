@@ -1,10 +1,14 @@
 #include "ui/imgui/screens/user/UserPage.h"
 #include "app/music/Account.h"
+#include "app/music/Messages.h"
 #include "app/music/Users.h"
 #include "ui/imgui/panel/Icon.h"
+#include "ui/imgui/panel/NewUi.h"
 #include "ui/imgui/panel/UiCommon.h"
+#include "ui/imgui/panel/UiCursor.h"
 #include "ui/imgui/panel/UiFont.h"
 #include "ui/imgui/panel/UiRender.h"
+#include "ui/imgui/panel/UiSound.h"
 #include "ui/imgui/panel/UiTheme.h"
 #include "ui/imgui/panel/UiWidgets.h"
 #include "ui/imgui/screens/account/LoginDialog.h"
@@ -39,13 +43,35 @@ namespace UserPage {
         constexpr float STAT_SPACE = 16.0f;
 
         int tab = TAB_CREATED;
+        std::int64_t pendingUser = 0;
+        int pendingTab = TAB_CREATED;
 
-        float stat(const std::string& label, std::int64_t value, float x, float y) {
-            UiRender::textLine(label, x, y, LINE_H, UiTheme::textMuted(), UiFont::MEDIUM, UiWidgets::TEXT_SMALL);
-            x += UiFont::width(label, UiFont::MEDIUM, UiWidgets::TEXT_SMALL) + 4.0f;
+        bool stat(const std::string& label, std::int64_t value, float& x, float y, bool blocked) {
+            float labelW = UiFont::width(label, UiFont::MEDIUM, UiWidgets::TEXT_SMALL);
             std::string number = std::to_string(value);
-            UiRender::textLine(number, x, y, LINE_H, UiTheme::textPrimary(), UiFont::MEDIUM, UiWidgets::TEXT_SMALL);
-            return x + UiFont::width(number, UiFont::MEDIUM, UiWidgets::TEXT_SMALL) + STAT_SPACE;
+            float w = labelW + 4.0f + UiFont::width(number, UiFont::MEDIUM, UiWidgets::TEXT_SMALL);
+            bool hovered = !blocked && NewUi::hit(x, y, w, LINE_H);
+            UiRender::textLine(label, x, y, LINE_H, hovered ? UiTheme::textPrimary() : UiTheme::textMuted(),
+                               UiFont::MEDIUM, UiWidgets::TEXT_SMALL);
+            UiRender::textLine(number, x + labelW + 4.0f, y, LINE_H, UiTheme::textPrimary(), UiFont::MEDIUM,
+                               UiWidgets::TEXT_SMALL);
+            if (hovered) {
+                UiCursor::hand();
+            }
+            bool clicked = !blocked && NewUi::click(x, y, w, LINE_H);
+            if (clicked) {
+                UiSound::request(UiSound::TICK);
+            }
+            x += w + STAT_SPACE;
+            return clicked;
+        }
+
+        int tabOf(Section section) {
+            switch (section) {
+                case Section::Follows: return TAB_FOLLOWS;
+                case Section::Fans: return TAB_FANS;
+                default: return TAB_CREATED;
+            }
         }
 
         bool self(std::int64_t id) {
@@ -66,10 +92,15 @@ namespace UserPage {
                           UiTheme::textSecondary());
             }
             float lineY = y + LINE_Y;
-            float statX = stat("关注", detail.follows, x, lineY);
-            statX = stat("粉丝", detail.fans, statX, lineY);
-            if (detail.listened > 0) {
-                stat("听歌", detail.listened, statX, lineY);
+            float statX = x;
+            if (stat("关注", detail.follows, statX, lineY, blocked)) {
+                tab = TAB_FOLLOWS;
+            }
+            if (stat("粉丝", detail.fans, statX, lineY, blocked)) {
+                tab = TAB_FANS;
+            }
+            if (detail.listened > 0 && stat("听歌", detail.listened, statX, lineY, blocked)) {
+                MainWindow::showRecord(detail.id);
             }
             lineY += LINE_H;
             if (!detail.signature.empty()) {
@@ -95,6 +126,18 @@ namespace UserPage {
                     }
                 }
                 cursor += w + BUTTON_GAP;
+                const std::string chat = "发私信";
+                float chatW = Page::buttonWidth(chat, Icon::MESSAGE);
+                if (Page::button("user#message", chat, cursor, actionsY, chatW, false, blocked, Icon::MESSAGE,
+                                 BUTTON_H)) {
+                    if (!Account::signedIn()) {
+                        LoginDialog::open();
+                    } else {
+                        Messages::open(detail.id, detail.nickname, detail.avatar);
+                        MainWindow::showMessages(detail.id);
+                    }
+                }
+                cursor += chatW + BUTTON_GAP;
             }
             if (detail.artistId > 0) {
                 const std::string artist = "歌手主页";
@@ -137,11 +180,25 @@ namespace UserPage {
     }
 
     void open(std::int64_t id) {
-        tab = TAB_CREATED;
+        tab = pendingUser == id ? pendingTab : TAB_CREATED;
+        pendingUser = 0;
         Users::open(id);
     }
 
+    void show(std::int64_t id, Section section) {
+        if (id <= 0) {
+            return;
+        }
+        pendingUser = id;
+        pendingTab = tabOf(section);
+        MainWindow::showUser(id);
+    }
+
     void draw(std::int64_t id) {
+        if (pendingUser == id) {
+            tab = pendingTab;
+            pendingUser = 0;
+        }
         float left = Page::left();
         float right = Page::right();
         float width = right - left;

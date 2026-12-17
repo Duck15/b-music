@@ -710,6 +710,8 @@ struct DjRadioInfo {
   std::int64_t sub_count = 0;
   UserInfo dj{};
   bool subed = false;
+  std::int64_t play_count = 0;
+  std::string rcmd_text;
 };
 
 struct DjProgramInfo {
@@ -723,6 +725,7 @@ struct DjProgramInfo {
   std::int64_t main_song_id = 0;
   MusicDetail main_song{};
   DjRadioInfo radio{};
+  int serial_num = 0;
 };
 
 struct DjProgramListResult {
@@ -730,6 +733,25 @@ struct DjProgramListResult {
   int count = 0;
   bool more = false;
   std::vector<DjProgramInfo> programs;
+};
+
+struct DjRadioListResult {
+  int code = -1;
+  int count = 0;
+  bool more = false;
+  std::vector<DjRadioInfo> radios;
+};
+
+struct DjCategory {
+  std::int64_t id = 0;
+  std::string name;
+  std::string pic_url;
+};
+
+struct PodcastBlock {
+  std::string code;
+  std::string title;
+  std::vector<DjRadioInfo> radios;
 };
 
 struct TypedSearchResult {
@@ -881,19 +903,110 @@ struct RecentSongItem {
   MusicDetail song{};
 };
 
+struct ListenTogetherUser {
+  std::int64_t user_id = 0;
+  std::string nickname;
+  std::string avatar_url;
+};
+
+struct ListenTogetherRoomInfo {
+  std::string room_id;
+  std::string chat_room_id;
+  std::int64_t creator_id = 0;
+  std::string room_type;
+  std::vector<ListenTogetherUser> users;
+};
+
 struct ListenTogetherStatus {
   int code = -1;
   bool in_room = false;
-  std::string room_id;
   std::string status;
-  std::string raw_json;
+  ListenTogetherRoomInfo room;
 };
 
 struct ListenTogetherRoom {
   int code = -1;
+  std::string type;
+  std::string message;
+  bool has_room = false;
+  ListenTogetherRoomInfo room;
+};
+
+struct ListenTogetherCheck {
+  int code = -1;
+  bool joinable = false;
+  std::string status;
+  std::string message;
+};
+
+struct ListenTogetherCommand {
+  std::string command_type;
+  std::string play_status;
+  std::int64_t progress_ms = 0;
+  std::int64_t former_song_id = 0;
+  std::int64_t target_song_id = 0;
+  std::int64_t client_seq = 0;
+  std::int64_t server_seq = 0;
+  std::int64_t user_id = 0;
+};
+
+struct ListenTogetherVersion {
+  std::int64_t user_id = 0;
+  std::int64_t version = 0;
+};
+
+struct ListenTogetherPlaylistChange {
+  std::string command_type = "REPLACE";
+  std::string play_mode = "ORDER_LOOP";
+  std::vector<ListenTogetherVersion> versions;
+  std::int64_t anchor_song_id = 0;
+  int anchor_position = -1;
+  std::vector<std::int64_t> random_list;
+  std::vector<std::int64_t> display_list;
+};
+
+struct ListenTogetherPlaylist {
+  int code = -1;
+  bool has_command = false;
+  ListenTogetherCommand command;
+  bool has_list = false;
+  std::string play_mode;
+  std::vector<std::int64_t> display_list;
+  std::vector<ListenTogetherVersion> versions;
+};
+
+struct ListenTogetherFriend {
+  ListenTogetherUser user;
+  bool online = false;
+  std::string reason;
+};
+
+struct ListenTogetherMessage {
+  int type = 0;
   std::string room_id;
-  std::string rtc_channel_id;
-  std::string raw_json;
+  ListenTogetherCommand command;
+  ListenTogetherUser user;
+  std::vector<std::int64_t> ignore_users;
+};
+
+struct ImCredentials {
+  int code = -1;
+  std::string app_key;
+  std::string account;
+  std::string token;
+};
+
+struct PrivateMsgContent {
+  int type = 0;
+  std::string text;
+  std::string title;
+  std::string resource_type;
+  std::int64_t resource_id = 0;
+  std::string resource_name;
+  std::string resource_detail;
+  std::string resource_cover;
+  std::string native_url;
+  std::string web_url;
 };
 
 struct PrivateMsgConversation {
@@ -901,6 +1014,7 @@ struct PrivateMsgConversation {
   std::int64_t last_msg_time = 0;
   std::string last_msg;
   int new_msg_count = 0;
+  PrivateMsgContent last{};
 };
 
 struct PrivateMsgListResult {
@@ -917,6 +1031,7 @@ struct PrivateMsgItem {
   UserInfo to_user{};
   std::string msg_json;
   std::string text;
+  PrivateMsgContent content{};
 };
 
 struct PrivateMsgHistoryResult {

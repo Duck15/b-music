@@ -50,7 +50,9 @@ namespace SvgIcon {
         HeartPulse,
         Orbit,
         ThumbsDown,
-        AudioLines
+        AudioLines,
+        Mail,
+        Headphones
     };
 
     constexpr float STROKE = 1.6f;

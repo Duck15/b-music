@@ -21,6 +21,10 @@
 #include "ui/imgui/screens/follow/FollowPage.h"
 #include "ui/imgui/screens/downloads/DownloadsPage.h"
 #include "ui/imgui/screens/library/ShelfPages.h"
+#include "ui/imgui/screens/messages/MessagesPage.h"
+#include "ui/imgui/screens/podcast/PodcastPages.h"
+#include "app/music/Messages.h"
+#include "app/music/Together.h"
 #include "ui/imgui/screens/settings/SettingsScreen.h"
 #include "app/music/MusicSearch.h"
 #include "ui/imgui/screens/mv/MvPage.h"
@@ -125,7 +129,8 @@ namespace MainWindow {
             PAGE_SEARCH,
             PAGE_MV,
             PAGE_SETTINGS,
-            PAGE_LOCAL
+            PAGE_LOCAL,
+            PAGE_MESSAGES
         };
         constexpr int ACTION_ROAM = -2;
         constexpr int PLAYLIST_PAGES = 10000;
@@ -139,7 +144,8 @@ namespace MainWindow {
             DETAIL_USER,
             DETAIL_DAILY,
             DETAIL_EVENT,
-            DETAIL_RECORD
+            DETAIL_RECORD,
+            DETAIL_RADIO
         };
 
         struct Item {
@@ -160,6 +166,7 @@ namespace MainWindow {
 
         const std::vector<Item> DISCOVER = {
                 {"nav#recommend", Icon::HOME, "推荐", PAGE_RECOMMEND, ""},
+                {"nav#podcast", Icon::PODCAST, "播客", PAGE_PODCAST, ""},
                 {"nav#follow", Icon::USERS, "关注", PAGE_FOLLOW, ""},
                 {"nav#roam", Icon::ORBIT, "漫游", ACTION_ROAM, ""},
         };
@@ -168,6 +175,7 @@ namespace MainWindow {
                 {"nav#downloads", Icon::DOWNLOAD, "下载管理", PAGE_DOWNLOADS, ""},
                 {"nav#recent", Icon::HISTORY, "最近播放", PAGE_RECENT, ""},
                 {"nav#collection", Icon::BOOKMARK, "我的收藏", PAGE_COLLECTION, ""},
+                {"nav#myPodcast", Icon::MIC, "我的播客", PAGE_MY_PODCAST, ""},
                 {"nav#local", Icon::FOLDER_OPEN, "本地音乐", PAGE_LOCAL, ""},
                 {"nav#cloud", Icon::CLOUD, "音乐网盘", PAGE_CLOUD, ""},
         };
@@ -422,6 +430,39 @@ namespace MainWindow {
             }
         }
 
+        void messagesButton(float x, float y) {
+            SvgIcon::Cell cell = SvgIcon::cell(x, y, BUTTON_SIZE, TITLE_ICON);
+            titleControls.push_back({cell.x, cell.y, cell.box, cell.box});
+            bool hovered = NewUi::hit(cell.x, cell.y, cell.box, cell.box);
+            float response = UiState::motion("window#messages",
+                                             pages.page == PAGE_MESSAGES ? 1.0f : (hovered ? 0.6f : 0.0f), 18.0f);
+            if (response > 0.001f) {
+                UiRender::roundRect(cell.x, cell.y, cell.box, cell.box, 7.0f,
+                                    UiTheme::overlay(Ui::round(16 * response)));
+            }
+            SvgIcon::draw(SvgIcon::Shape::Mail, cell.cx, cell.cy, cell.icon,
+                          UiRender::mix(UiTheme::textSecondary(), UiTheme::textPrimary(), response), false,
+                          TITLE_STROKE);
+            int unread = previewing ? 0 : Messages::unread();
+            if (unread > 0) {
+                std::string text = unread > 99 ? std::string("99+") : std::to_string(unread);
+                float size = UiWidgets::TEXT_SMALL - 2.0f;
+                float h = 14.0f;
+                float w = std::max(h, UiFont::width(text, UiFont::MEDIUM, size) + 8.0f);
+                float bx = cell.cx + cell.icon * 0.5f - 3.0f;
+                float by = cell.cy - cell.icon * 0.5f - 7.0f;
+                UiRender::roundRect(bx, by, w, h, h * 0.5f, UiTheme::danger());
+                UiRender::textLine(text, bx + w * 0.5f - UiFont::inkCenter(text, UiFont::MEDIUM, size), by, h,
+                                   0xFFFFFFFFu, UiFont::MEDIUM, size);
+            }
+            if (hovered) {
+                ::Page::tooltip("私信", cell.x, cell.y, cell.box, cell.box);
+            }
+            if (NewUi::click(cell.x, cell.y, cell.box, cell.box)) {
+                showMessages(0);
+            }
+        }
+
         void searchShortcut() {
             ImGuiIO& io = ImGui::GetIO();
             if (!io.KeyCtrl || io.KeyAlt || io.KeyShift || NewUi::capturingShortcut() ||
@@ -596,6 +637,18 @@ namespace MainWindow {
             if (NewUi::click(cell.x, cell.y, cell.box, cell.box)) {
                 navigate(PAGE_SETTINGS);
             }
+        }
+
+        void titleButtons(float backX, float y) {
+            backButton(backX, y);
+            searchButton(backX + BUTTON_SIZE + SEARCH_GAP, y);
+            recognizeButton(backX + (BUTTON_SIZE + SEARCH_GAP) * 2.0f, y);
+            float settingsX = backX + (BUTTON_SIZE + SEARCH_GAP) * 3.0f;
+            if (Account::signedIn()) {
+                messagesButton(settingsX, y);
+                settingsX += BUTTON_SIZE + SEARCH_GAP;
+            }
+            settingsButton(settingsX, y);
         }
 
         void windowButtons() {
@@ -846,6 +899,15 @@ namespace MainWindow {
                     ShelfPages::openCollection();
                 }
                 ShelfPages::drawCollection();
+            } else if (pages.page == PAGE_PODCAST) {
+                PodcastPages::drawDiscover();
+            } else if (pages.page == PAGE_MY_PODCAST) {
+                if (pages.page != shownPage && !returning) {
+                    PodcastPages::openMine();
+                }
+                PodcastPages::drawMine();
+            } else if (pages.page == PAGE_MESSAGES) {
+                MessagesPage::draw();
             } else if (pages.page == PAGE_SEARCH) {
                 SearchPage::draw();
             } else if (pages.page == PAGE_MV) {
@@ -882,6 +944,12 @@ namespace MainWindow {
                                 RecordPage::open(id);
                             }
                             RecordPage::draw(id);
+                            break;
+                        case DETAIL_RADIO:
+                            if (entered) {
+                                PodcastPages::openRadio(id);
+                            }
+                            PodcastPages::drawRadio(id);
                             break;
                         default: break;
                     }
@@ -1186,6 +1254,23 @@ namespace MainWindow {
         }
     }
 
+    void showRadio(std::int64_t id) {
+        if (id > 0) {
+            navigate(detailPage(DETAIL_RADIO, id));
+        }
+    }
+
+    void showMessages(std::int64_t user) {
+        if (!Account::signedIn()) {
+            LoginDialog::open();
+            return;
+        }
+        if (user > 0) {
+            MessagesPage::open(user);
+        }
+        navigate(PAGE_MESSAGES);
+    }
+
     bool canGoBack() {
         return !history.empty();
     }
@@ -1237,6 +1322,7 @@ namespace MainWindow {
                     : kind == DETAIL_DAILY  ? "daily"
                     : kind == DETAIL_EVENT  ? "event"
                     : kind == DETAIL_RECORD ? "record"
+                    : kind == DETAIL_RADIO  ? "radio"
                                             : "song";
         }
         if (pages.page >= PLAYLIST_PAGES) {
@@ -1256,6 +1342,7 @@ namespace MainWindow {
             case PAGE_SEARCH: return "search";
             case PAGE_MV: return "mv";
             case PAGE_SETTINGS: return "settings";
+            case PAGE_MESSAGES: return "messages";
             default: return "home";
         }
     }
@@ -1364,10 +1451,7 @@ namespace MainWindow {
         placeholderBar();
         float buttonY = (TITLE_HEIGHT - BUTTON_SIZE) * 0.5f;
         float backX = ::Page::left() - BUTTON_SIZE * 0.5f + TITLE_ICON * 3.0f / 24.0f + TITLE_STROKE * 0.5f;
-        backButton(backX, buttonY);
-        searchButton(backX + BUTTON_SIZE + SEARCH_GAP, buttonY);
-        recognizeButton(backX + (BUTTON_SIZE + SEARCH_GAP) * 2.0f, buttonY);
-        settingsButton(backX + (BUTTON_SIZE + SEARCH_GAP) * 3.0f, buttonY);
+        titleButtons(backX, buttonY);
         if (!Appearance::systemFrameRunning()) {
             windowButtons();
         } else {
@@ -1397,6 +1481,8 @@ namespace MainWindow {
 
     void draw() {
         FileDialog::poll();
+        Messages::tick(pages.page == PAGE_MESSAGES, MessagesPage::active());
+        Together::tick();
         UiRender::reset();
         titleControls.clear();
         layoutSidebar();
@@ -1452,10 +1538,7 @@ namespace MainWindow {
         if (lyric < 0.5f) {
             decorate(true, outer);
             float backX = ::Page::left() - BUTTON_SIZE * 0.5f + TITLE_ICON * 3.0f / 24.0f + TITLE_STROKE * 0.5f;
-            backButton(backX, (TITLE_HEIGHT - BUTTON_SIZE) * 0.5f);
-            searchButton(backX + BUTTON_SIZE + SEARCH_GAP, (TITLE_HEIGHT - BUTTON_SIZE) * 0.5f);
-            recognizeButton(backX + (BUTTON_SIZE + SEARCH_GAP) * 2.0f, (TITLE_HEIGHT - BUTTON_SIZE) * 0.5f);
-            settingsButton(backX + (BUTTON_SIZE + SEARCH_GAP) * 3.0f, (TITLE_HEIGHT - BUTTON_SIZE) * 0.5f);
+            titleButtons(backX, (TITLE_HEIGHT - BUTTON_SIZE) * 0.5f);
         }
         if (!Appearance::systemFrameRunning()) {
             windowButtons();

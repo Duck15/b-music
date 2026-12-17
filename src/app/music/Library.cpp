@@ -3,11 +3,14 @@
 #include "app/music/Albums.h"
 #include "app/music/Artists.h"
 #include "app/music/Home.h"
+#include "app/music/Messages.h"
+#include "app/music/Together.h"
 #include "app/music/Events.h"
 #include "app/music/Shelf.h"
 #include "app/music/Users.h"
 #include "app/music/MusicApi.h"
 #include "app/music/Playlists.h"
+#include "app/music/Podcasts.h"
 #include "app/system/Notices.h"
 
 #include <algorithm>
@@ -123,6 +126,9 @@ namespace Library {
         Home::clear();
         Events::clear();
         Shelf::clear();
+        Podcasts::clear();
+        Messages::clear();
+        Together::clear();
         createdList.clear();
         subscribedList.clear();
         likedId = 0;

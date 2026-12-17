@@ -283,6 +283,13 @@ public:
   Result<DjProgramInfo> get_dj_program_detail(std::int64_t program_id);
   Result<bool> subscribe_dj_radio(std::int64_t radio_id, bool subscribe = true);
   Result<std::string> get_recommended_voicelists(int limit = 6);
+  Result<DjRadioListResult> get_subscribed_dj_radios(int limit = 30,
+                                                     int offset = 0);
+  Result<std::vector<DjCategory>> get_dj_categories();
+  Result<DjRadioListResult> get_dj_category_radios(std::int64_t category_id,
+                                                   int limit = 30,
+                                                   int offset = 0);
+  Result<std::vector<PodcastBlock>> get_podcast_home();
 
   Result<MvDetailResult> get_mv_detail(std::int64_t mv_id);
   Result<std::vector<MvBrief>> get_similar_mvs(std::int64_t mv_id);
@@ -318,17 +325,29 @@ public:
 
   Result<ListenTogetherStatus> listen_together_status();
   Result<ListenTogetherRoom> listen_together_create_room();
+  Result<ListenTogetherRoom> listen_together_accept(std::string_view room_id,
+                                                    std::int64_t inviter_id);
+  Result<ListenTogetherCheck> listen_together_check(std::string_view room_id);
+  Result<bool> listen_together_heartbeat(std::string_view room_id,
+                                         std::int64_t song_id,
+                                         std::string_view play_status,
+                                         std::int64_t progress_ms);
   Result<bool> listen_together_end_room(std::string_view room_id);
   Result<bool>
-  listen_together_sync_command(std::string_view room_id,
-                               std::string_view command_type,
-                               std::int64_t song_id, std::int64_t progress_ms,
-                               std::string_view play_status = "PLAY");
+  listen_together_report_command(std::string_view room_id,
+                                 const ListenTogetherCommand &command);
   Result<bool>
-  listen_together_sync_playlist(std::string_view room_id,
-                                std::string_view command_type,
-                                std::span<const std::int64_t> song_ids);
-  Result<std::string> listen_together_rtc_token(std::string_view room_id);
+  listen_together_report_playlist(std::string_view room_id,
+                                  const ListenTogetherPlaylistChange &change);
+  Result<ListenTogetherPlaylist>
+  listen_together_playlist(std::string_view room_id);
+  Result<std::vector<ListenTogetherFriend>> listen_together_friends();
+  Result<bool> listen_together_invite(std::string_view room_id,
+                                      std::int64_t user_id);
+  Result<ImCredentials> get_im_credentials();
+  Result<std::string> resolve_redirect(std::string_view url);
+  static bool parse_listen_together_message(std::string_view attach,
+                                            ListenTogetherMessage &out);
 
   Result<std::vector<AudioMatch>>
   audio_fingerprint_match(std::string_view session_id, int duration_sec,

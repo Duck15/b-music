@@ -49,12 +49,14 @@ flowchart TD
 | `src/core/crypto/ncm_crypto.cpp` | 网易云三大协议（`WEAPI`、`EAPI`、`XEAPI`）、公钥验签、`Watchman` 反作弊令牌、匿名登录 `deviceId` 编码 |
 | `src/core/cookie/cookie_jar.cpp` | 线程安全多路径 `CookieJar`（支持同 Cookie 名不同 `Path` 精确路由）及 `.yklcook` 加密持久化 |
 | `src/core/cookie/session_importer.cpp` | 零 SQLite 依赖直接读取运行中网易云桌面端 `Cookies`（SQLite3 B-Tree + `-wal` 日志帧合并 + DPAPI `LocalPrefs.json` + AES-256-GCM `v10`/`v20` 解密） |
+| `src/core/network/websocket.cpp` | 基于 libcurl `CONNECT_ONLY` 自建的最小 WebSocket 客户端（握手、掩码帧、分片、ping/pong），因为内置 curl 关闭了 WebSocket 支持 |
 | `src/core/network/http_client.cpp` | 基于 `libcurl`（Windows 原生 Schannel TLS）的 HTTP 客户端，自动封装 `WEAPI`/`EAPI`/`XEAPI` 请求头、维护 `XEAPI` 动态会话（`x-encr-ssid` / `x-encr-sskey`）并自动解密 `e_r` 响应 |
+| `src/core/im/nim_chatroom.cpp` | 网易云信 Web 聊天室客户端（LBS 取地址、socket.io 0.9、IM 登录 2_3、聊天室登录 13_2、心跳、消息 ACK、断线重连），一起听房间消息走这里；appKey 取自 `cloudmusic.dll`，凭证来自 `/api/middle/im/token/get` |
 | `src/core/lyric/lyric_parser.cpp` | 原文 LRC + 翻译 + 罗马音 + YRC 逐字歌词融合解析、Levenshtein 对齐、间奏插入、CJK/拖长音标记与时间二分查找 |
 | `src/core/unblock/unblock_provider.cpp` | 无版权/灰歌三方音源回退（酷我 `convert_url3` / DES `convert_url2`、`GDStudio`、`Toubiec`） |
 | `src/core/client/ncm_client.cpp` | `CloudMusicClient` 核心：登录/扫码/Session 导入导出、歌曲详情/音质/副歌/百科/红心数/音频特征（AutoMix 素材 `/api/song/feature/detail`）/播放下载链接、推荐/私人 FM/榜单、歌词、基础搜索、签到、心动模式 |
 | `src/core/client/ncm_client_catalog.cpp` | 歌单 CRUD 与广场分类、歌手详情/歌曲/专辑/MV/收藏、专辑详情/新碟/收藏、多类型 `cloudsearch`、新版评论 v2 与楼层回复 |
-| `src/core/client/ncm_client_features.cpp` | 音乐云盘（查询/匹配/删除/NOS 上传）、播客电台与声音、MV/Mlog 视频流、用户资料查询/编辑/头像上传/听歌排行、一起听房间全生命周期、听歌识曲、消息中心（私信/历史/卡片发送/收到评论/`@我` 艾特/通知/未读数） |
+| `src/core/client/ncm_client_features.cpp` | 音乐云盘（查询/匹配/删除/NOS 上传）、播客电台与声音、MV/Mlog 视频流、用户资料查询/编辑/头像上传/听歌排行、播客首页/分类/订阅、一起听（建房、接受邀请、房间检查、心跳、播放指令与歌单同步上报、拉取、互关好友、邀请、结束）与云信 IM 凭证、听歌识曲、消息中心（私信及卡片内容解析/历史/卡片发送/收到评论/`@我` 艾特/通知/未读数） |
 
 UI 不直接调用 `CloudMusicClient`，经由服务层 `MusicApi::request` 在后台线程执行，结果回到主线程。
 

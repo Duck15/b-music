@@ -78,6 +78,8 @@ namespace Player {
         bool suspended = false;
         bool autoplay = true;
         double pendingSeek = -1.0;
+        std::uint64_t seekSerial = 0;
+        double seekValue = 0.0;
         double resumeAt = 0.0;
         std::int64_t heardId = 0;
         bool heardLocal = false;
@@ -1081,6 +1083,28 @@ namespace Player {
         load(index, 0.0, true);
     }
 
+    void replaceQueue(const std::vector<MusicSearch::Song>& songs, size_t index, bool start) {
+        if (songs.empty() || index >= songs.size()) {
+            return;
+        }
+        if (special(playMode)) {
+            Mode back = baseMode;
+            leave(false);
+            playMode = back;
+            persist();
+        }
+        bool same = at < list.size() && songs[index].id > 0 && list[at].id == songs[index].id;
+        list = songs;
+        at = index;
+        failures = 0;
+        reshuffle();
+        if (same) {
+            saveQueue();
+            return;
+        }
+        load(index, 0.0, start);
+    }
+
     void jump(size_t index) {
         if (index < list.size()) {
             load(index, 0.0, true);
@@ -1225,6 +1249,8 @@ namespace Player {
     }
 
     void seek(double seconds) {
+        seekSerial++;
+        seekValue = std::max(0.0, seconds);
         if (session) {
             dropBlend(true);
             session->seek(std::max(0.0, seconds));
@@ -1259,6 +1285,14 @@ namespace Player {
 
     State state() {
         return status;
+    }
+
+    std::uint64_t seeks() {
+        return seekSerial;
+    }
+
+    double seekedTo() {
+        return seekValue;
     }
 
     bool waiting() {

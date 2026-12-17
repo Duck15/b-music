@@ -408,6 +408,14 @@ namespace Page {
         touched.insert(key);
     }
 
+    void jumpTo(const std::string& id, float target) {
+        std::string key = scrollKey(id);
+        ScrollState& state = scrolls[key];
+        state.target = target;
+        state.shown = target;
+        touched.insert(key);
+    }
+
     ScrollMemory rememberScrolls() {
         ScrollMemory memory;
         std::unordered_set<std::string> keys = previous;

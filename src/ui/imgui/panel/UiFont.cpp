@@ -2218,4 +2218,42 @@ namespace UiFont {
     void clearFade() {
         activeFade.on = false;
     }
+
+    float inkCenter(const std::string& text, int family, float size) {
+        family = resolved(family);
+        float half = width(text, family, size) * 0.5f;
+        std::u32string chars = visible(Ui::decode(strip(text)));
+        float drawScale = UiRender::stableScale() * UiRender::rasterScale;
+        if (chars.empty() || drawScale <= 0.0f || needsFallback(chars, family)) {
+            return half;
+        }
+        float factor = 1.0f;
+        ImFontBaked* baked = bakedOf(drawSlot(family, size), factor);
+        if (baked == nullptr) {
+            return half;
+        }
+        float cursor = 0.0f;
+        float low = 0.0f;
+        float high = 0.0f;
+        bool inked = false;
+        for (char32_t c : chars) {
+            const ImFontGlyph* glyph = c > IM_UNICODE_CODEPOINT_MAX ? nullptr : baked->FindGlyph((ImWchar) c);
+            if (glyph == nullptr) {
+                cursor += baked->FallbackAdvanceX;
+                continue;
+            }
+            Ink ink = inkOf(baked, glyph);
+            if (ink.x1 > ink.x0) {
+                low = inked ? std::min(low, cursor + ink.x0) : cursor + ink.x0;
+                high = inked ? std::max(high, cursor + ink.x1) : cursor + ink.x1;
+                inked = true;
+            }
+            cursor += glyph->AdvanceX;
+        }
+        if (!inked) {
+            return half;
+        }
+        return (low + high) * 0.5f * factor / (float) pixelScale() / drawScale;
+    }
+
 }

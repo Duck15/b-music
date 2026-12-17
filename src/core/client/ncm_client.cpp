@@ -932,13 +932,8 @@ Result<bool> CloudMusicClient::fm_trash(std::int64_t song_id, int time_sec) {
   data["alg"] = "RT";
   data["time"] = time_sec > 0 ? time_sec : 25;
 
-  ApiRequestOptions opts = make_endpoint_options("/api/fm/trash", data.dump(),
-                                                 EncryptionMode::Weapi, false);
-  if (opts.crypto == EncryptionMode::Weapi) {
-    opts.url = "https://music.163.com/weapi/fm/trash?alg=RT&songId=" +
-               std::to_string(song_id) +
-               "&time=" + std::to_string(time_sec > 0 ? time_sec : 25);
-  }
+  const auto opts = make_endpoint_options("/api/radio/trash/add", data.dump(),
+                                          default_crypto_, false);
   BMN_TRY_ASSIGN(const auto resp, http_.api_request(opts));
   BMN_TRY_ASSIGN(const auto doc, parse_response_json(resp, "fm_trash"));
   return j_int(doc, "code", -1) == 200;

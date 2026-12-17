@@ -69,6 +69,7 @@ namespace Page {
     bool shown(float y, float h = ROW_H);
     float scrollOffset(const std::string& id);
     void scrollTo(const std::string& id, float target);
+    void jumpTo(const std::string& id, float target);
     void forgetHidden();
     using ScrollMemory = std::vector<std::pair<std::string, float>>;
     ScrollMemory rememberScrolls();
