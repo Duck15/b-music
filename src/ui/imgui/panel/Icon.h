@@ -15,6 +15,8 @@ namespace Icon {
     constexpr int COMMENTS = 0xe40d;
     constexpr int COPY = 0xe09e;
     constexpr int CROWN = 0xe1d6;
+    constexpr int AUDIO_LINES = 0xe55a;
+    constexpr int MONITOR_SPEAKER = 0xe210;
     constexpr int LINK = 0xe102;
     constexpr int COINS = 0xe097;
     constexpr int CALENDAR_SYNC = 0xe636;

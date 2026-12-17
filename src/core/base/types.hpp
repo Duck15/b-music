@@ -226,6 +226,11 @@ struct PlaylistSubscribersResult {
   std::vector<UserInfo> subscribers;
 };
 
+struct AudioMatch {
+  MusicDetail song{};
+  std::int64_t start_time_ms = 0;
+};
+
 struct PlayUrlInfo {
   std::int64_t id = 0;
   std::string url;

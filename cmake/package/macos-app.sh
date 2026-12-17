@@ -38,6 +38,8 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <string>public.app-category.music</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>用于听歌识曲</string>
 </dict>
 </plist>
 PLIST

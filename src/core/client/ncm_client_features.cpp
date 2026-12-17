@@ -1,5 +1,6 @@
 #include "json_helpers.hpp"
 
+#include <core/audio/fingerprint.hpp>
 #include <core/client/client.hpp>
 #include <core/crypto/crypto.hpp>
 
@@ -1403,10 +1404,9 @@ CloudMusicClient::listen_together_rtc_token(std::string_view room_id) {
   return resp.body;
 }
 
-Result<std::vector<MusicDetail>>
-CloudMusicClient::audio_fingerprint_match(std::string_view session_id,
-                                          int duration_sec,
-                                          std::string_view encoded_fp) {
+Result<std::vector<AudioMatch>> CloudMusicClient::audio_fingerprint_match(
+    std::string_view session_id, int duration_sec, std::string_view encoded_fp,
+    int times) {
   nlohmann::json data;
   data["sessionId"] = session_id.empty()
                           ? crypto::random_string(16, "0123456789abcdef")
@@ -1414,26 +1414,46 @@ CloudMusicClient::audio_fingerprint_match(std::string_view session_id,
   data["algorithmCode"] = "shazam_v2";
   data["duration"] = duration_sec;
   data["rawdata"] = std::string(encoded_fp);
-  data["times"] = 1;
+  data["times"] = times;
   data["decrypt"] = "1";
 
-  const auto opts = make_endpoint_options("/api/music/matcher", data.dump(),
-                                          EncryptionMode::Weapi, false);
+  const auto opts = make_endpoint_options("/api/music/audio/match", data.dump(),
+                                          default_crypto_, false);
   BMN_TRY_ASSIGN(const auto resp, http_.api_request(opts));
   BMN_TRY_ASSIGN(const auto doc,
                  parse_response_json(resp, "audio_fingerprint_match"));
+  const int code = j_int(doc, "code", -1);
+  if (code != 200) {
+    return make_error(Errc::ApiError,
+                      j_str(doc, "message", "Audio match failed"), resp.body,
+                      code);
+  }
 
-  std::vector<MusicDetail> matches;
+  std::vector<AudioMatch> matches;
   if (doc.contains("data") && doc["data"].is_object() &&
       doc["data"].contains("result") && doc["data"]["result"].is_array()) {
     for (const auto &item : doc["data"]["result"]) {
-      if (item.is_object() && item.contains("song") &&
-          item["song"].is_object()) {
-        matches.push_back(parse_music_detail(item["song"]));
+      if (!item.is_object() || !item.contains("song") ||
+          !item["song"].is_object()) {
+        continue;
       }
+      AudioMatch match{};
+      match.song = parse_music_detail(item["song"]);
+      match.start_time_ms = j_i64(item, "startTime", 0);
+      matches.push_back(std::move(match));
     }
   }
   return matches;
+}
+
+Result<std::vector<AudioMatch>>
+CloudMusicClient::recognize_audio(std::span<const float> samples,
+                                  std::string_view session_id, int times) {
+  BMN_TRY_ASSIGN(const auto fingerprint,
+                 audio::encode_audio_fingerprint(samples));
+  const int seconds = std::max(
+      1, static_cast<int>(samples.size() / audio::kFingerprintSampleRate));
+  return audio_fingerprint_match(session_id, seconds, fingerprint, times);
 }
 
 Result<PrivateMsgListResult>

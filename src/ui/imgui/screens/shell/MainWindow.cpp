@@ -7,6 +7,7 @@
 #include "app/system/Notices.h"
 #include "ui/imgui/screens/account/AccountPage.h"
 #include "ui/imgui/screens/account/LoginDialog.h"
+#include "ui/imgui/screens/search/RecognizeDialog.h"
 #include "ui/imgui/screens/search/SearchOverlay.h"
 #include "ui/imgui/screens/search/SearchPage.h"
 #include "ui/imgui/screens/playlist/PlaylistPage.h"
@@ -397,6 +398,27 @@ namespace MainWindow {
                           TITLE_STROKE);
             if (NewUi::click(cell.x, cell.y, cell.box, cell.box)) {
                 SearchOverlay::toggle();
+            }
+        }
+
+        void recognizeButton(float x, float y) {
+            SvgIcon::Cell cell = SvgIcon::cell(x, y, BUTTON_SIZE, TITLE_ICON);
+            titleControls.push_back({cell.x, cell.y, cell.box, cell.box});
+            bool hovered = NewUi::hit(cell.x, cell.y, cell.box, cell.box);
+            float response = UiState::motion("window#recognize",
+                                             Dialog::isOpen("recognize") ? 1.0f : (hovered ? 0.6f : 0.0f), 18.0f);
+            if (response > 0.001f) {
+                UiRender::roundRect(cell.x, cell.y, cell.box, cell.box, 7.0f,
+                                    UiTheme::overlay(Ui::round(16 * response)));
+            }
+            SvgIcon::draw(SvgIcon::Shape::AudioLines, cell.cx, cell.cy, cell.icon,
+                          UiRender::mix(UiTheme::textSecondary(), UiTheme::textPrimary(), response), false,
+                          TITLE_STROKE);
+            if (hovered) {
+                ::Page::tooltip("听歌识曲", cell.x, cell.y, cell.box, cell.box);
+            }
+            if (NewUi::click(cell.x, cell.y, cell.box, cell.box)) {
+                RecognizeDialog::open();
             }
         }
 
@@ -1344,7 +1366,8 @@ namespace MainWindow {
         float backX = ::Page::left() - BUTTON_SIZE * 0.5f + TITLE_ICON * 3.0f / 24.0f + TITLE_STROKE * 0.5f;
         backButton(backX, buttonY);
         searchButton(backX + BUTTON_SIZE + SEARCH_GAP, buttonY);
-        settingsButton(backX + (BUTTON_SIZE + SEARCH_GAP) * 2.0f, buttonY);
+        recognizeButton(backX + (BUTTON_SIZE + SEARCH_GAP) * 2.0f, buttonY);
+        settingsButton(backX + (BUTTON_SIZE + SEARCH_GAP) * 3.0f, buttonY);
         if (!Appearance::systemFrameRunning()) {
             windowButtons();
         } else {
@@ -1431,7 +1454,8 @@ namespace MainWindow {
             float backX = ::Page::left() - BUTTON_SIZE * 0.5f + TITLE_ICON * 3.0f / 24.0f + TITLE_STROKE * 0.5f;
             backButton(backX, (TITLE_HEIGHT - BUTTON_SIZE) * 0.5f);
             searchButton(backX + BUTTON_SIZE + SEARCH_GAP, (TITLE_HEIGHT - BUTTON_SIZE) * 0.5f);
-            settingsButton(backX + (BUTTON_SIZE + SEARCH_GAP) * 2.0f, (TITLE_HEIGHT - BUTTON_SIZE) * 0.5f);
+            recognizeButton(backX + (BUTTON_SIZE + SEARCH_GAP) * 2.0f, (TITLE_HEIGHT - BUTTON_SIZE) * 0.5f);
+            settingsButton(backX + (BUTTON_SIZE + SEARCH_GAP) * 3.0f, (TITLE_HEIGHT - BUTTON_SIZE) * 0.5f);
         }
         if (!Appearance::systemFrameRunning()) {
             windowButtons();

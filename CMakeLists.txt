@@ -65,6 +65,8 @@ if (MSVC)
     target_compile_options(core PRIVATE /W4 /utf-8 /permissive- /Zc:__cplusplus $<$<COMPILE_LANGUAGE:C,CXX>:/MP>)
 else ()
     target_compile_options(core PRIVATE -Wall -Wextra)
+    set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/src/core/audio/fingerprint.cpp
+            PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
 endif ()
 
 if (MSVC)

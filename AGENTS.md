@@ -25,6 +25,8 @@ flowchart TD
     Client --> Lyric["Lyric Parser (src/core/lyric/lyric_parser.cpp)"]
     Client --> Unblock["Unblock Providers (src/core/unblock/unblock_provider.cpp)"]
     Client --> Fav["FavoriteSongsManager (src/core/favorite/favorite_manager.cpp)"]
+    Client --> Afp["Audio Fingerprint (src/core/audio/fingerprint.cpp)"]
+    Afp --> Crypto
     Http --> Cookie["CookieJar & Session Importer (src/core/cookie/*)"]
     Http --> Crypto["Crypto Engine: WEAPI / EAPI / XEAPI / Watchman (src/core/crypto/*)"]
     Unblock --> Http
@@ -41,7 +43,8 @@ flowchart TD
 | `src/core/crypto/aes.cpp` | `AES-128/256` 的 `ECB`、`CBC`（PKCS#7）、`GCM`（AEAD）实现 |
 | `src/core/crypto/x25519.cpp` | `X25519` 椭圆曲线密钥交换与系统 CSPRNG（Windows `BCryptGenRandom`） |
 | `src/core/crypto/kuwo_des.cpp` | 酷我音源解封所需的自定义 `DES` + Base64 编码实现 |
-| `src/core/crypto/encoding.cpp` | 标准/URL-Safe Base64、Hex、URL 编解码、`zlib-ng` Gzip 压缩与解压 |
+| `src/core/crypto/encoding.cpp` | 标准/URL-Safe Base64、Hex、URL 编解码、`zlib-ng` Gzip/Zlib 压缩与 Gzip 解压 |
+| `src/core/audio/fingerprint.cpp` | 听歌识曲音频指纹：8 kHz 单声道 PCM 经 Hamming 窗 + KISS FFT 对数谱峰值提取，序列化后 Zlib 压缩 + AES-128-ECB 加密 + Base64，与网易云 `afp.wasm` 输出逐字节一致 |
 | `src/core/crypto/ncm_crypto.cpp` | 网易云三大协议（`WEAPI`、`EAPI`、`XEAPI`）、公钥验签、`Watchman` 反作弊令牌、匿名登录 `deviceId` 编码 |
 | `src/core/cookie/cookie_jar.cpp` | 线程安全多路径 `CookieJar`（支持同 Cookie 名不同 `Path` 精确路由）及 `.yklcook` 加密持久化 |
 | `src/core/cookie/session_importer.cpp` | 零 SQLite 依赖直接读取运行中网易云桌面端 `Cookies`（SQLite3 B-Tree + `-wal` 日志帧合并 + DPAPI `LocalPrefs.json` + AES-256-GCM `v10`/`v20` 解密） |

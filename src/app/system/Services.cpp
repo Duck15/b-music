@@ -6,6 +6,7 @@
 #include "app/music/Lyrics.h"
 #include "app/music/MusicApi.h"
 #include "app/music/MusicSearch.h"
+#include "app/music/Recognizer.h"
 #include "app/player/MvPlayer.h"
 #include "app/player/Player.h"
 #include "app/system/ProxyHttp.h"
@@ -29,9 +30,11 @@ namespace Services {
         MvPlayer::poll();
         Downloads::poll();
         LocalMusic::poll();
+        Recognizer::poll();
     }
 
     void stop() {
+        Recognizer::stop();
         LocalMusic::stop();
         Downloads::stop();
         MvPlayer::close();

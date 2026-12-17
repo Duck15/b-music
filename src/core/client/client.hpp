@@ -328,9 +328,12 @@ public:
                                 std::span<const std::int64_t> song_ids);
   Result<std::string> listen_together_rtc_token(std::string_view room_id);
 
-  Result<std::vector<MusicDetail>>
+  Result<std::vector<AudioMatch>>
   audio_fingerprint_match(std::string_view session_id, int duration_sec,
-                          std::string_view encoded_fp);
+                          std::string_view encoded_fp, int times = 1);
+  Result<std::vector<AudioMatch>>
+  recognize_audio(std::span<const float> samples,
+                  std::string_view session_id = {}, int times = 1);
 
   Result<PrivateMsgListResult> get_private_messages(int limit = 30,
                                                     int offset = 0);

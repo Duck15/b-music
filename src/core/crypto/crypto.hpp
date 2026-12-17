@@ -83,6 +83,8 @@ Result<std::vector<std::uint8_t>>
 gzip_compress(std::span<const std::uint8_t> data);
 Result<std::vector<std::uint8_t>>
 gzip_decompress(std::span<const std::uint8_t> data);
+Result<std::vector<std::uint8_t>>
+zlib_compress(std::span<const std::uint8_t> data);
 bool is_gzip_compressed(std::span<const std::uint8_t> data) noexcept;
 
 std::vector<std::uint8_t>

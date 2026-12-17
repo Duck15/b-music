@@ -227,10 +227,12 @@ bool is_gzip_compressed(std::span<const std::uint8_t> data) noexcept {
   return data.size() >= 2 && data[0] == 0x1fU && data[1] == 0x8bU;
 }
 
+namespace {
+
 Result<std::vector<std::uint8_t>>
-gzip_compress(std::span<const std::uint8_t> data) {
+deflate_bytes(std::span<const std::uint8_t> data, int window_bits) {
   z_stream zs{};
-  if (deflateInit2(&zs, Z_DEFAULT_COMPRESSION, Z_DEFLATED, 15 + 16, 8,
+  if (deflateInit2(&zs, Z_DEFAULT_COMPRESSION, Z_DEFLATED, window_bits, 8,
                    Z_DEFAULT_STRATEGY) != Z_OK) {
     return make_error(Errc::CompressionFailure, "deflateInit2 failed");
   }
@@ -256,6 +258,18 @@ gzip_compress(std::span<const std::uint8_t> data) {
 
   deflateEnd(&zs);
   return out;
+}
+
+}
+
+Result<std::vector<std::uint8_t>>
+gzip_compress(std::span<const std::uint8_t> data) {
+  return deflate_bytes(data, 15 + 16);
+}
+
+Result<std::vector<std::uint8_t>>
+zlib_compress(std::span<const std::uint8_t> data) {
+  return deflate_bytes(data, 15);
 }
 
 Result<std::vector<std::uint8_t>>

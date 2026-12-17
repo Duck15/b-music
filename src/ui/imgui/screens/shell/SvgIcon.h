@@ -49,7 +49,8 @@ namespace SvgIcon {
         Video,
         HeartPulse,
         Orbit,
-        ThumbsDown
+        ThumbsDown,
+        AudioLines
     };
 
     constexpr float STROKE = 1.6f;
