@@ -22,13 +22,16 @@
 #include "ui/imgui/screens/player/PlayerBar.h"
 #include "ui/imgui/screens/settings/AboutPage.h"
 #include "ui/imgui/screens/settings/FontPicker.h"
+#include "ui/imgui/screens/settings/ThemeManager.h"
 #include "ui/imgui/screens/shell/Appearance.h"
 #include "ui/imgui/screens/shell/FileDialog.h"
 #include "ui/imgui/screens/shell/Hotkeys.h"
 #include "ui/imgui/screens/shell/MainWindow.h"
 #include "ui/imgui/screens/shell/Page.h"
 #include "ui/imgui/screens/shell/SvgIcon.h"
+#include "ui/imgui/screens/theme/ThemeFonts.h"
 #include "ui/imgui/screens/theme/ThemeRuntime.h"
+#include "ui/imgui/screens/theme/ThemeShaders.h"
 #include "ui/imgui/value/Bind.h"
 #include "ui/imgui/widget/NavItemWidget.h"
 #include "ui/imgui/widget/SelectWidget.h"
@@ -38,6 +41,7 @@
 #include "ui/imgui/widget/ToggleWidget.h"
 
 #include <algorithm>
+#include <cmath>
 #include <functional>
 #include <memory>
 #include <string>
@@ -70,6 +74,7 @@ namespace SettingsScreen {
             SECTION_DESKTOP_LYRICS,
             SECTION_DOWNLOADS,
             SECTION_LOOK,
+            SECTION_THEMES,
             SECTION_HOTKEYS,
             SECTION_GENERAL,
             SECTION_ABOUT
@@ -90,6 +95,7 @@ namespace SettingsScreen {
                             {SECTION_DESKTOP_LYRICS, Icon::MONITOR, "桌面歌词", GROUP_MUSIC},
                             {SECTION_DOWNLOADS, Icon::DOWNLOAD, "下载", GROUP_MUSIC},
                             {SECTION_LOOK, Icon::PALETTE, "外观", GROUP_APP},
+                            {SECTION_THEMES, Icon::PAINTBRUSH, "主题", GROUP_APP},
                             {SECTION_HOTKEYS, Icon::KEYBOARD, "快捷键", GROUP_APP},
                             {SECTION_GENERAL, Icon::SETTINGS, "通用", GROUP_APP},
                             {SECTION_ABOUT, Icon::INFO, "关于", GROUP_APP}};
@@ -250,7 +256,7 @@ namespace SettingsScreen {
         void groupPage(const std::string& id, bool covered, const std::vector<Group>& groups) {
             float height = (float) (groups.size() - 1) * Page::GAP;
             for (const Group& group : groups) {
-                height += Page::CAPTION_H + (float) group.rows * Page::ROW_H;
+                height += (group.caption != nullptr ? Page::CAPTION_H : 0.0f) + (float) group.rows * Page::ROW_H;
             }
             Page::Scroll body(id, Page::top(), MainWindow::contentBottom() - MainWindow::contentInset() - 14.0f,
                               height);
@@ -258,8 +264,10 @@ namespace SettingsScreen {
             bool blocked = outside || covered;
             float y = body.top - body.offset;
             for (const Group& group : groups) {
-                Page::caption(group.caption, y);
-                y += Page::CAPTION_H;
+                if (group.caption != nullptr) {
+                    Page::caption(group.caption, y);
+                    y += Page::CAPTION_H;
+                }
                 Page::card(y, group.rows);
                 group.paint(y, blocked);
                 y += (float) group.rows * Page::ROW_H + Page::GAP;
@@ -561,18 +569,6 @@ namespace SettingsScreen {
         }
 
         void styleRows(float y, bool blocked) {
-            Page::label("主题", y);
-            std::vector<std::pair<std::string, std::string>> themes;
-            for (const Appearance::Theme& theme : Appearance::themes()) {
-                themes.emplace_back(theme.key, theme.label);
-            }
-            select("settings#theme",
-                   ModeBinding::mapped<std::string>(
-                           "settings#theme", [] { return Appearance::theme().key; },
-                           [](std::string key) { Appearance::setTheme(key); }, std::move(themes)),
-                   y, blocked);
-            y += Page::ROW_H;
-
             Page::label("界面缩放", y);
             std::vector<std::pair<int, std::string>> zooms;
             for (int percent : Appearance::zooms()) {
@@ -592,7 +588,81 @@ namespace SettingsScreen {
                            [](bool docked) { PlayerBar::setDocked(docked); },
                            {{true, "贴在底部"}, {false, "悬浮卡片"}}),
                    y, blocked);
+            y += Page::ROW_H;
+
+            Page::label("主题字体大小", y);
+            std::vector<std::pair<int, std::string>> scales;
+            for (int percent : {90, 95, 100, 105, 110, 115}) {
+                scales.emplace_back(percent, std::to_string(percent) + "%");
+            }
+            select("settings#themeFontScale",
+                   ModeBinding::mapped<int>(
+                           "settings#themeFontScale",
+                           [] { return (int) std::lround(ThemeFonts::userScale() * 100.0f); },
+                           [](int percent) { ThemeFonts::setUserScale((float) percent / 100.0f); }, std::move(scales)),
+                   y, blocked);
+            y += Page::ROW_H;
+
+            Page::label("动画帧率", y);
+            select("settings#themeFrameCap",
+                   ModeBinding::mapped<int>(
+                           "settings#themeFrameCap", [] { return ThemeRuntime::frameCap(); },
+                           [](int fps) { ThemeRuntime::setFrameCap(fps); },
+                           {{24, "24 FPS"}, {30, "30 FPS"}, {60, "60 FPS"}}),
+                   y, blocked);
         }
+
+        void themeEffectRows(float y, bool blocked) {
+            Page::label("主题动画", y);
+            toggle(
+                    "settings#themeAnimation", [] { return ThemeRuntime::animationEnabled(); },
+                    [](bool on) { ThemeRuntime::setAnimationEnabled(on); }, y, blocked);
+            y += Page::ROW_H;
+
+            Page::label("自定义着色器", y);
+            if (!ThemeShaders::blocked()) {
+                toggle(
+                        "settings#themeShaders", [] { return ThemeShaders::enabled(); },
+                        [](bool on) { ThemeShaders::setEnabled(on); }, y, blocked);
+                return;
+            }
+            std::string text = "重新启用";
+            float w = Page::buttonWidth(text, Icon::REFRESH);
+            float x = Page::controlRight() - w;
+            std::string note = "已暂停";
+            UiRender::textY(note, x - 12.0f - UiFont::width(note, UiFont::MEDIUM, UiWidgets::TEXT_CONTROL), y,
+                            Page::ROW_H, UiTheme::warningInk(), UiFont::MEDIUM, UiWidgets::TEXT_CONTROL);
+            if (Page::button("settings#shaderUnblock", text, x, y + Page::FIELD_Y, w, false, blocked, Icon::REFRESH,
+                             FIELD_H)) {
+                ThemeShaders::unblock();
+            }
+        }
+
+        void themeToggleRows(float y, bool blocked) {
+            ThemeManager::settingRows("toggle", mainX(), mainW(), y, blocked);
+        }
+
+        void themeSelectRows(float y, bool blocked) {
+            ThemeManager::settingRows("select", mainX(), mainW(), y, blocked);
+        }
+
+        void themeSliderRows(float y, bool blocked) {
+            ThemeManager::settingRows("slider", mainX(), mainW(), y, blocked);
+        }
+
+        void themeColorRows(float y, bool blocked) {
+            ThemeManager::settingRows("color", mainX(), mainW(), y, blocked);
+        }
+
+        struct ThemeRows {
+            const char* type;
+            void (*paint)(float y, bool blocked);
+        };
+
+        const ThemeRows THEME_ROWS[] = {{"select", themeSelectRows},
+                                        {"slider", themeSliderRows},
+                                        {"color", themeColorRows},
+                                        {"toggle", themeToggleRows}};
 
         void colorRows(float y, bool blocked) {
             Page::label("主题色", y);
@@ -692,6 +762,21 @@ namespace SettingsScreen {
             groupPage("settings#general", covered, groups);
         }
 
+        void lookSection(bool covered) {
+            std::vector<Group> groups = {{"样式", 4, styleRows}, {"颜色", 2, colorRows}};
+            const char* caption = "主题设置";
+            for (const ThemeRows& kind : THEME_ROWS) {
+                int rows = ThemeManager::settingCount(kind.type);
+                if (rows > 0) {
+                    groups.push_back({caption, rows, kind.paint});
+                    caption = nullptr;
+                }
+            }
+            groups.push_back({"主题效果", 2, themeEffectRows});
+            groups.push_back({"窗口和侧栏", 3, windowRows});
+            groupPage("settings#look", covered, groups);
+        }
+
         void drawSection(int section, bool covered) {
             switch (section) {
                 case SECTION_LYRICS:
@@ -707,10 +792,8 @@ namespace SettingsScreen {
                 case SECTION_DOWNLOADS:
                     groupPage("settings#downloads", covered, {{"位置", 3, folderRows}, {"文件", 3, fileRows}});
                     break;
-                case SECTION_LOOK:
-                    groupPage("settings#look", covered,
-                              {{"样式", 3, styleRows}, {"颜色", 2, colorRows}, {"窗口和侧栏", 3, windowRows}});
-                    break;
+                case SECTION_LOOK: lookSection(covered); break;
+                case SECTION_THEMES: ThemeManager::draw(mainX(), mainW(), covered); break;
                 case SECTION_HOTKEYS: hotkeySection(covered); break;
                 case SECTION_GENERAL: generalSection(covered); break;
                 case SECTION_ABOUT: AboutPage::draw(covered); break;

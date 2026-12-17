@@ -3,6 +3,7 @@
 #include <core/client/client.hpp>
 #include <core/crypto/crypto.hpp>
 
+#include <algorithm>
 #include <charconv>
 #include <chrono>
 #include <fstream>
@@ -892,6 +893,104 @@ Result<UserDetailResult> CloudMusicClient::get_user_detail(std::int64_t uid) {
   return out;
 }
 
+Result<std::vector<UserBinding>>
+CloudMusicClient::get_user_bindings(std::int64_t uid) {
+  nlohmann::json data;
+  data["userId"] = uid;
+
+  const auto opts =
+      make_endpoint_options("/api/w/v1/user/bindings/" + std::to_string(uid),
+                            data.dump(), default_crypto_, false);
+  BMN_TRY_ASSIGN(const auto resp, http_.api_request(opts));
+  BMN_TRY_ASSIGN(const auto doc,
+                 parse_response_json(resp, "get_user_bindings"));
+
+  const int code = j_int(doc, "code", -1);
+  if (code != 200) {
+    return make_error(Errc::ApiError,
+                      j_str(doc, "message", "Bindings unavailable"), "", code);
+  }
+  std::vector<UserBinding> out;
+  if (!doc.contains("bindings") || !doc["bindings"].is_array()) {
+    return out;
+  }
+  for (const auto &item : doc["bindings"]) {
+    UserBinding binding{};
+    binding.type = j_int(item, "type", -1);
+    binding.expired = j_bool(item, "expired", false);
+    const auto token =
+        nlohmann::json::parse(j_str(item, "tokenJsonStr"), nullptr, false);
+    if (token.is_object()) {
+      switch (binding.type) {
+      case 0:
+        binding.display = j_str(token, "email");
+        break;
+      case 1: {
+        std::string phone = j_str(token, "cellphone");
+        if (phone.size() >= 7) {
+          phone = phone.substr(0, 3) + "****" + phone.substr(phone.size() - 4);
+        }
+        const std::string country = j_str(token, "countrycode");
+        binding.display = country.empty() ? phone : "+" + country + " " + phone;
+        binding.has_password = j_bool(token, "hasPassword", false);
+        break;
+      }
+      case 2:
+        binding.display = j_str(token, "screen_name", j_str(token, "name"));
+        break;
+      default:
+        binding.display = j_str(token, "nickname");
+        break;
+      }
+    }
+    out.push_back(binding);
+  }
+  return out;
+}
+
+Result<RegionTable> CloudMusicClient::get_region_codes() {
+  const auto opts = make_endpoint_options("/api/lbs/region/code", "{}",
+                                          default_crypto_, false);
+  BMN_TRY_ASSIGN(const auto resp, http_.api_request(opts));
+  BMN_TRY_ASSIGN(const auto doc, parse_response_json(resp, "get_region_codes"));
+
+  const int code = j_int(doc, "code", -1);
+  if (code != 200) {
+    return make_error(Errc::ApiError,
+                      j_str(doc, "message", "Region codes unavailable"), "",
+                      code);
+  }
+  RegionTable out{};
+  if (!doc.contains("data") || !doc["data"].is_object()) {
+    return out;
+  }
+  const auto &d = doc["data"];
+  out.version = j_str(d, "version");
+  if (!d.contains("provinces") || !d["provinces"].is_array()) {
+    return out;
+  }
+  for (const auto &item : d["provinces"]) {
+    RegionProvince province{};
+    province.id = j_int(item, "id", 0);
+    province.name = j_str(item, "name");
+    if (item.contains("cities") && item["cities"].is_object()) {
+      for (auto it = item["cities"].begin(); it != item["cities"].end(); ++it) {
+        RegionCity city{};
+        const std::string &key = it.key();
+        std::from_chars(key.data(), key.data() + key.size(), city.id);
+        city.name = it.value().is_string() ? it.value().get<std::string>()
+                                           : std::string();
+        province.cities.push_back(city);
+      }
+      std::sort(
+          province.cities.begin(), province.cities.end(),
+          [](const RegionCity &a, const RegionCity &b) { return a.id < b.id; });
+    }
+    out.provinces.push_back(province);
+  }
+  return out;
+}
+
 Result<NicknameCheckResult>
 CloudMusicClient::check_nickname_available(std::string_view nickname) {
   nlohmann::json data;
@@ -926,7 +1025,11 @@ CloudMusicClient::update_user_profile(const UserProfileUpdate &profile) {
   BMN_TRY_ASSIGN(const auto resp, http_.api_request(opts));
   BMN_TRY_ASSIGN(const auto doc,
                  parse_response_json(resp, "update_user_profile"));
-  return j_int(doc, "code", -1) == 200;
+  const int code = j_int(doc, "code", -1);
+  if (code != 200) {
+    return make_error(Errc::ApiError, j_str(doc, "message"), "", code);
+  }
+  return true;
 }
 
 Result<bool> CloudMusicClient::update_user_profile(std::string_view nickname,

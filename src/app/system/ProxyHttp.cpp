@@ -4,6 +4,7 @@
 
 #include <curl/curl.h>
 
+#include <algorithm>
 #include <atomic>
 
 namespace ProxyHttp {
@@ -18,6 +19,13 @@ namespace ProxyHttp {
         size_t collect(char* data, size_t size, size_t count, void* user) {
             static_cast<std::string*>(user)->append(data, size * count);
             return size * count;
+        }
+
+        int report(void* user, curl_off_t total, curl_off_t done, curl_off_t, curl_off_t) {
+            const auto& progress = *static_cast<const std::function<bool(std::uint64_t, std::uint64_t)>*>(user);
+            std::uint64_t got = (std::uint64_t) std::max<curl_off_t>(0, done);
+            std::uint64_t whole = (std::uint64_t) std::max<curl_off_t>(0, total);
+            return progress(got, whole) ? 0 : 1;
         }
     }
 
@@ -65,6 +73,39 @@ namespace ProxyHttp {
         return out;
     }
 
+    Response download(const std::string& url, const std::function<bool(std::uint64_t, std::uint64_t)>& progress) {
+        Response out;
+        CURL* curl = curl_easy_init();
+        if (curl == nullptr) {
+            return out;
+        }
+        std::string proxy = routed ? Platform::systemProxy() : std::string();
+        curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+        curl_easy_setopt(curl, CURLOPT_PROXY, proxy.c_str());
+        curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+        curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+        curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, CONNECT_SECONDS);
+        curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1L);
+        curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, TOTAL_SECONDS);
+        curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");
+        curl_easy_setopt(curl, CURLOPT_USERAGENT, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
+        curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, &collect);
+        curl_easy_setopt(curl, CURLOPT_WRITEDATA, &out.body);
+        curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+        curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, &report);
+        curl_easy_setopt(curl, CURLOPT_XFERINFODATA, &progress);
+        CURLcode code = curl_easy_perform(curl);
+        curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &out.status);
+        curl_easy_cleanup(curl);
+        out.reached = code == CURLE_OK;
+        out.fault = (int) code;
+        out.proxied = !proxy.empty();
+        if (!out.reached) {
+            out.body.clear();
+        }
+        return out;
+    }
+
     std::string describe(const Response& response) {
         if (response.reached) {
             return response.status == 200 ? std::string() : "服务器返回 " + std::to_string(response.status);
@@ -75,6 +116,7 @@ namespace ProxyHttp {
             case CURLE_PROXY: return "无法连接代理";
             case CURLE_COULDNT_CONNECT: return response.proxied ? "无法连接代理" : "无法连接服务器";
             case CURLE_OPERATION_TIMEDOUT: return "连接超时";
+            case CURLE_ABORTED_BY_CALLBACK: return "已取消";
             case CURLE_SSL_CONNECT_ERROR: return response.proxied ? "安全连接失败" : "连接被重置，可以开启系统代理后重试";
             case CURLE_PEER_FAILED_VERIFICATION: return "安全连接失败";
             case CURLE_SEND_ERROR:

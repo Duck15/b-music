@@ -1,9 +1,15 @@
 #include "app/music/Account.h"
+#include "app/music/Checkin.h"
+#include "app/music/Profile.h"
 #include "app/music/Library.h"
 #include "app/music/MusicApi.h"
 #include "app/system/Config.h"
 #include "app/system/Json.h"
+#include "app/system/Platform.h"
 
+#include <core/crypto/crypto.hpp>
+
+#include <algorithm>
 #include <chrono>
 
 namespace Account {
@@ -41,7 +47,18 @@ namespace Account {
             return package ? Membership::Package : Membership::Free;
         }
 
+        std::int64_t expireOf(const b_music_base_ncm::VipInfoResult& info, Membership membership) {
+            switch (membership) {
+                case Membership::Svip: return info.redplus.expire_time.value_or(0);
+                case Membership::Vip: return info.associator.expire_time.value_or(0);
+                case Membership::Package: return info.music_package.expire_time.value_or(0);
+                default: return 0;
+            }
+        }
+
         void loadProfile(const b_music_base_ncm::LoginProfile& login) {
+            Checkin::clear();
+            ::Profile::clear();
             current = profileOf(login);
             refreshAt = {};
             refreshMembership();
@@ -73,14 +90,47 @@ namespace Account {
                         return;
                     }
                     current.membership = Membership::Unknown;
+                    current.vipLevel = 0;
+                    current.membershipExpire = 0;
                     refreshAt = Clock::now() + std::chrono::seconds(5);
                     if (result && result->code == 200 && result->user_id == current.userId) {
                         current.membership = membershipOf(*result);
+                        current.vipLevel = std::max(0, result->red_vip_level);
+                        current.membershipExpire = expireOf(*result, current.membership);
                         if (current.membership != Membership::Unknown) {
                             refreshAt = Clock::now() + std::chrono::minutes(5);
                         }
                     }
                 });
+    }
+
+    void openWeb(const std::string& path) {
+        const std::string plain = "https://music.163.com" + path;
+        if (!signedIn() || !MusicApi::ready()) {
+            Platform::openUrl(plain);
+            return;
+        }
+        MusicApi::request<std::string>(
+                [](MusicApi::Client& client) { return client.get_sso_login_token(); },
+                [path, plain, session = MusicApi::sessionId()](MusicApi::Result<std::string> result) {
+                    if (!result || session != MusicApi::sessionId() || !signedIn()) {
+                        Platform::openUrl(plain);
+                        return;
+                    }
+                    using b_music_base_ncm::crypto::url_encode;
+                    Platform::openUrl("https://music.163.com/sso/login?token=" + url_encode(*result) +
+                                      "&uid=" + std::to_string(current.userId) + "&url=" + url_encode(path) +
+                                      "&forceReplaceLogin=true");
+                });
+    }
+
+    void updateProfile(const std::string& nickname, const std::string& avatar) {
+        if (!nickname.empty()) {
+            current.nickname = nickname;
+        }
+        if (!avatar.empty()) {
+            current.avatar = avatar;
+        }
     }
 
     void start() {
@@ -123,6 +173,8 @@ namespace Account {
         }
         bool imported = Json::boolean(Config::data(), IMPORTED);
         current = {};
+        Checkin::clear();
+        ::Profile::clear();
         Library::clear();
         Config::data().erase(IMPORTED);
         Config::save();

@@ -11,13 +11,16 @@
 #include "ui/imgui/screens/shell/MainWindow.h"
 #include "ui/imgui/screens/shell/Page.h"
 #include "ui/imgui/screens/theme/ThemeAssets.h"
+#include "ui/imgui/screens/theme/ThemeCatalog.h"
 #include "ui/imgui/screens/theme/ThemeEffects.h"
 #include "ui/imgui/screens/theme/ThemeFonts.h"
+#include "ui/imgui/screens/theme/ThemeImport.h"
 #include "ui/imgui/screens/theme/ThemeRuntime.h"
 #include "ui/imgui/screens/theme/ThemeShaders.h"
 #include "ui/imgui/screens/theme/ThemeSounds.h"
 #include "ui/imgui/theme/ThemeStyle.h"
 #include "app/player/Player.h"
+#include "app/music/Checkin.h"
 #include "app/system/AppInfo.h"
 #include "app/system/Config.h"
 #include "app/system/Json.h"
@@ -523,6 +526,9 @@ namespace ImGuiApp {
             }
             Services::poll();
             ThemeAssets::poll();
+            ThemeImport::poll();
+            ThemeCatalog::poll();
+            Checkin::poll();
             Covers::poll();
             ThemeShaders::frame();
             ThemeEffects::frame();
@@ -722,6 +728,8 @@ namespace ImGuiApp {
         Covers::shutdown();
         Logo::shutdown();
         SvgIcon::shutdown();
+        ThemeImport::shutdown();
+        ThemeCatalog::shutdown();
         ThemeAssets::shutdown();
         ThemeShaders::shutdown();
         Services::stop();

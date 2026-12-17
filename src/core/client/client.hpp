@@ -85,6 +85,7 @@ public:
   Result<bool> logout();
 
   Result<VipInfoResult> get_vip_info();
+  Result<std::string> get_sso_login_token();
 
   Result<std::string> create_qrcode_key();
   [[nodiscard]] static std::string create_qrcode_link(std::string_view key);
@@ -198,6 +199,14 @@ public:
   get_search_multimatch(std::string_view keywords);
 
   Result<DailySigninResult> daily_signin(int type = 1);
+  Result<std::vector<SignLottery>> get_sign_lotteries();
+  Result<SignCalendar> get_sign_calendar();
+  Result<bool> yunbei_sign();
+  Result<bool> claim_sign_lottery(std::int64_t lottery_id);
+  Result<MusicSignStatus> get_music_sign_status(int scene = 0);
+  Result<bool> music_sign();
+  Result<MusicSignRecord> record_music_sign(std::int64_t sign_day_time);
+  Result<UserLevelResult> get_user_level();
 
   Result<PersonalizedPlaylistResult> get_personalized_playlists(int limit = 9);
   Result<std::vector<MusicDetail>> get_daily_recommend_songs();
@@ -284,6 +293,8 @@ public:
                                       int resolution = 1080);
 
   Result<UserDetailResult> get_user_detail(std::int64_t uid);
+  Result<std::vector<UserBinding>> get_user_bindings(std::int64_t uid);
+  Result<RegionTable> get_region_codes();
   Result<NicknameCheckResult>
   check_nickname_available(std::string_view nickname);
   Result<bool> update_user_profile(const UserProfileUpdate &profile);

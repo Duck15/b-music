@@ -87,6 +87,9 @@ namespace Users {
                         entry->signature = profile.signature;
                         entry->level = result->level;
                         entry->gender = profile.gender;
+                        entry->birthday = profile.birthday;
+                        entry->province = profile.province;
+                        entry->city = profile.city;
                         entry->follows = result->follow_count;
                         entry->fans = result->fan_count;
                         entry->playlistCount = result->playlist_count;

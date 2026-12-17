@@ -303,6 +303,53 @@ struct DailySigninResult {
   int point = -1;
 };
 
+struct SignLottery {
+  int sign_day = 0;
+  std::int64_t lottery_id = 0;
+  int status = 0;
+  int grant_type = 0;
+};
+
+struct SignCalendar {
+  int code = -1;
+  std::string sign_str;
+  std::int64_t now = 0;
+};
+
+struct MusicSignDay {
+  std::string label;
+  bool signed_in = false;
+  bool today = false;
+};
+
+struct MusicSignStatus {
+  int code = -1;
+  std::string title;
+  std::string subtitle;
+  std::string button;
+  std::vector<MusicSignDay> days;
+};
+
+struct MusicSignRecord {
+  std::int64_t song_id = 0;
+  std::string song_name;
+  std::string artist_name;
+  std::string cover_url;
+  std::string wish_words;
+};
+
+struct UserLevelResult {
+  int code = -1;
+  int level = 0;
+  double progress = 0.0;
+  int now_play_count = 0;
+  int next_play_count = 0;
+  int now_login_count = 0;
+  int next_login_count = 0;
+  bool full = false;
+  std::string info;
+};
+
 struct DokiPlaylistResult {
   bool is_success = false;
   int code = -1;
@@ -736,6 +783,29 @@ struct CloudUploadResult {
   std::string song_id;
   MusicDetail song{};
   std::string raw_json;
+};
+
+struct UserBinding {
+  int type = 0;
+  std::string display;
+  bool has_password = false;
+  bool expired = false;
+};
+
+struct RegionCity {
+  int id = 0;
+  std::string name;
+};
+
+struct RegionProvince {
+  int id = 0;
+  std::string name;
+  std::vector<RegionCity> cities;
+};
+
+struct RegionTable {
+  std::string version;
+  std::vector<RegionProvince> provinces;
 };
 
 struct UserDetailResult {

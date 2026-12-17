@@ -16,6 +16,9 @@ namespace Users {
         std::string signature;
         int level = 0;
         int gender = 0;
+        std::int64_t birthday = 0;
+        int province = 0;
+        int city = 0;
         int follows = 0;
         int fans = 0;
         int playlistCount = 0;

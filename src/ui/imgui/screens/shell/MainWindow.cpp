@@ -5,6 +5,7 @@
 #include "app/system/AppInfo.h"
 #include "app/system/Config.h"
 #include "app/system/Notices.h"
+#include "ui/imgui/screens/account/AccountPage.h"
 #include "ui/imgui/screens/account/LoginDialog.h"
 #include "ui/imgui/screens/search/SearchOverlay.h"
 #include "ui/imgui/screens/search/SearchPage.h"
@@ -39,8 +40,6 @@
 #include "ui/imgui/theme/ThemePaintSpec.h"
 
 #include "ui/imgui/gl/ShaderUtil.h"
-#include "ui/imgui/menu/ContextMenu.h"
-#include "ui/imgui/menu/MenuItems.h"
 #include "ui/imgui/overlay/UiOverlays.h"
 #include "ui/imgui/panel/NewUi.h"
 #include "ui/imgui/panel/Notifications.h"
@@ -109,8 +108,7 @@ namespace MainWindow {
         constexpr float SEARCH_GAP = 4.0f;
         constexpr float TITLE_ICON = 13.0f;
         constexpr float TITLE_STROKE = 1.2f;
-        constexpr float ACCOUNT_MENU_W = 196.0f;
-        constexpr const char* ACCOUNT_MENU = "sidebar#account";
+        constexpr float MINIATURE_RADIUS = 10.0f;
 
         enum Page {
             PAGE_RECOMMEND,
@@ -212,6 +210,8 @@ namespace MainWindow {
         std::vector<Visit> history;
         bool returning = false;
         float chrome = 0.0f;
+        bool previewing = false;
+        float previewScale = 1.0f;
 
         uint32_t chromeFill(float response) {
             uint32_t light = ((uint32_t) Ui::round(255 * 0.12f * response) << 24) | 0x00FFFFFFu;
@@ -463,7 +463,7 @@ namespace MainWindow {
             NavItemWidget widget(item.id, Ui::glyph(item.glyph), item.label);
             widget.selected(item.page >= 0 && pages.page == item.page).bounds(ITEM_X, y, w, ITEM_H);
             if (!item.cover.empty()) {
-                float k = UiRender::uiScale * UiRender::pixelScale();
+                float k = (previewing ? previewScale : UiRender::uiScale) * UiRender::pixelScale();
                 int pixels = std::max(1, (int) std::lround(COVER_SIZE * k));
                 uint32_t cover = Covers::texture(item.cover, pixels);
                 if (cover != 0) {
@@ -494,20 +494,6 @@ namespace MainWindow {
                             BRAND_SIZE);
         }
 
-        MenuItems accountMenu() {
-            MenuItems items;
-            if (Account::signedIn()) {
-                items.push_back(ActionMenuItem::make("我的主页", Icon::USER, [] {
-                    NewUi::closeMenu();
-                    showUser(Account::profile().userId);
-                }));
-                items.push_back(ActionMenuItem::make("退出登录", Icon::LOG_OUT, [] { Account::signOut(); })
-                                        ->dangerous()
-                                        ->confirmFirst());
-            }
-            return items;
-        }
-
         float accountChip(float right, float y) {
             const Account::Profile& profile = Account::profile();
             std::string name = Account::restoring() ? std::string("正在登录")
@@ -515,11 +501,15 @@ namespace MainWindow {
                                                     : std::string("未登录");
             name = UiFont::fitEnd(name, UiFont::MEDIUM, UiWidgets::TEXT_CONTROL, CHIP_NAME_MAX);
             float nameW = UiFont::width(name, UiFont::MEDIUM, UiWidgets::TEXT_CONTROL);
-            float w = CHIP_PAD + AVATAR_SIZE + 7.0f + nameW + CHIP_PAD + 4.0f;
+            float badgeW = Account::signedIn() ? AccountPage::badgeWidth(true) : 0.0f;
+            float w = CHIP_PAD + AVATAR_SIZE + 7.0f + nameW + (badgeW > 0.0f ? 6.0f + badgeW : 0.0f) + CHIP_PAD + 4.0f;
             float h = BUTTON_SIZE;
             float x = right - w;
             titleControls.push_back({x, y, w, h});
-            bool open = NewUi::menuOwner == ACCOUNT_MENU;
+            if (!previewing) {
+                AccountPage::anchor(x + w, y + h);
+            }
+            bool open = !previewing && AccountPage::isOpen();
             bool hovered = NewUi::hit(x, y, w, h);
             float response = UiState::motion("title#account", open ? 1.0f : (hovered ? 0.6f : 0.0f), 18.0f);
             if (response > 0.001f) {
@@ -547,6 +537,9 @@ namespace MainWindow {
             UiRender::textLine(name, avatarX + AVATAR_SIZE + 7.0f, y, h,
                                UiRender::mix(UiTheme::textSecondary(), UiTheme::textPrimary(), response),
                                UiFont::MEDIUM, UiWidgets::TEXT_CONTROL);
+            if (badgeW > 0.0f) {
+                AccountPage::badge(avatarX + AVATAR_SIZE + 7.0f + nameW + 6.0f, y + h * 0.5f, true);
+            }
             if (hovered) {
                 UiCursor::hand();
             }
@@ -557,10 +550,7 @@ namespace MainWindow {
                     }
                     return x;
                 }
-                ContextMenu probe("title#accountProbe");
-                probe.fill(accountMenu());
-                float menuW = std::max(ACCOUNT_MENU_W, probe.menuWidth());
-                NewUi::openMenu(ACCOUNT_MENU, accountMenu, x + w - menuW, y + h + 6.0f, ACCOUNT_MENU_W);
+                AccountPage::toggle();
             }
             return x;
         }
@@ -1004,6 +994,79 @@ namespace MainWindow {
                     UiRender::transformW(layoutHeight), UiRender::transformW(outer), 0xF);
             ThemePaint::decorations(above, pageName(), frames, window, shellShape);
         }
+
+        uint32_t faded(uint32_t color, uint32_t alpha) {
+            return (color & 0x00FFFFFFu) | (alpha << 24);
+        }
+
+        void placeholderContent() {
+            Rect main = panel();
+            float x = main.x + 24.0f;
+            float w = main.w - 48.0f;
+            float y = TITLE_HEIGHT + 10.0f;
+            uint32_t ink = faded(UiTheme::textPrimary(), 0x50);
+            uint32_t faint = faded(UiTheme::textMuted(), 0x40);
+            uint32_t edge = UiTheme::border(UiTheme::outlineSoft());
+            UiRender::roundRect(x, y, std::min(150.0f, w * 0.35f), 16.0f, 8.0f, ink);
+            y += 34.0f;
+            constexpr int TILES = 4;
+            constexpr float TILE_GAP = 14.0f;
+            float tile = std::floor((w - TILE_GAP * (TILES - 1)) / TILES);
+            for (int i = 0; i < TILES; i++) {
+                float tileX = x + (float) i * (tile + TILE_GAP);
+                ThemePaint::fill(ThemePaintSpec::CARD, tileX, y, tile, tile, 12.0f, 0xF, UiTheme::surface());
+                UiRender::outline(tileX, y, tile, tile, 12.0f, edge);
+                UiRender::roundRect(tileX, y + tile + 10.0f, tile * 0.7f, 10.0f, 5.0f, faint);
+            }
+            y += tile + 34.0f;
+            float bottom = contentBottom() - contentInset() - 12.0f;
+            float h = std::min(3.0f * 34.0f + 20.0f, bottom - y);
+            if (h < 40.0f) {
+                return;
+            }
+            ThemePaint::fill(ThemePaintSpec::CARD, x, y, w, h, 12.0f, 0xF, UiTheme::surface());
+            UiRender::outline(x, y, w, h, 12.0f, edge);
+            for (int row = 0; row < 3; row++) {
+                float rowY = y + 16.0f + (float) row * 34.0f;
+                if (rowY + 22.0f > y + h) {
+                    break;
+                }
+                UiRender::roundRect(x + 16.0f, rowY - 4.0f, 22.0f, 22.0f, 5.0f, UiTheme::surfaceRaised());
+                UiRender::roundRect(x + 50.0f, rowY + 2.0f, w * 0.32f, 10.0f, 5.0f, faint);
+                if (row == 0) {
+                    ThemePaint::primaryFill(x + w - 110.0f, rowY - 5.0f, 94.0f, 24.0f, 7.0f, 0.0f);
+                } else {
+                    UiRender::roundRect(x + w - 60.0f, rowY + 2.0f, 44.0f, 10.0f, 5.0f, faint);
+                }
+            }
+        }
+
+        void placeholderBar() {
+            uint32_t ink = faded(UiTheme::textPrimary(), 0x60);
+            uint32_t faint = faded(UiTheme::textMuted(), 0x40);
+            float x = 0.0f;
+            float y = layoutHeight - PlayerBar::DOCK_HEIGHT;
+            float w = layoutWidth;
+            float h = PlayerBar::DOCK_HEIGHT;
+            if (dockHeight() <= 0.0f) {
+                Rect main = panel();
+                x = main.x + PlayerBar::MARGIN;
+                w = main.w - PlayerBar::MARGIN * 2.0f;
+                h = PlayerBar::HEIGHT;
+                y = layoutHeight - PlayerBar::MARGIN - h;
+                UiRender::roundRect(x, y, w, h, 14.0f, UiTheme::surfaceRaised());
+                UiRender::outline(x, y, w, h, 14.0f, UiTheme::border(UiTheme::outlineSoft()));
+            }
+            float cy = y + h * 0.5f;
+            UiRender::roundRect(x + 14.0f, cy - 20.0f, 40.0f, 40.0f, 8.0f, UiTheme::overlay(24));
+            UiRender::roundRect(x + 66.0f, cy - 10.0f, 90.0f, 9.0f, 4.5f, ink);
+            UiRender::roundRect(x + 66.0f, cy + 4.0f, 60.0f, 8.0f, 4.0f, faint);
+            float mid = x + w * 0.5f;
+            UiRender::roundRect(mid - 16.0f, cy - 16.0f, 32.0f, 32.0f, 16.0f, ink);
+            UiRender::roundRect(mid - 56.0f, cy - 7.0f, 14.0f, 14.0f, 7.0f, faint);
+            UiRender::roundRect(mid + 42.0f, cy - 7.0f, 14.0f, 14.0f, 7.0f, faint);
+            UiRender::roundRect(x + w - 110.0f, cy - 2.0f, 90.0f, 4.0f, 2.0f, faint);
+        }
     }
 
     void init() {
@@ -1224,6 +1287,89 @@ namespace MainWindow {
 
     void claimTitle(float x, float y, float w, float h) {
         titleControls.push_back({x, y, w, h});
+    }
+
+    float miniatureRadius(float w, float h) {
+        return MINIATURE_RADIUS * std::min(w / MIN_WIDTH, h / MIN_HEIGHT);
+    }
+
+    void miniature(float x, float y, float w, float h) {
+        float scale = std::min(w / MIN_WIDTH, h / MIN_HEIGHT);
+        if (scale <= 0.0f) {
+            return;
+        }
+        float savedWidth = layoutWidth;
+        float savedHeight = layoutHeight;
+        float savedUi = UiRender::uiScale;
+        float savedX = UiRender::offsetX;
+        float savedY = UiRender::offsetY;
+        float savedMouseX = NewUi::mouseX;
+        float savedMouseY = NewUi::mouseY;
+        bool savedDown = NewUi::mouseDown;
+        bool savedRight = NewUi::rightClick;
+        bool savedEscape = NewUi::escapePending;
+        float savedScroll = listScroll;
+        float savedSmooth = listSmooth;
+        float savedChrome = chrome;
+        float savedCorner = cornerRadius;
+        int savedPage = pages.page;
+        size_t savedControls = titleControls.size();
+        ::Page::ScrollScope previewScroll("miniature");
+
+        UiRender::scissor(x, y, w, h);
+        layoutWidth = w / scale;
+        layoutHeight = h / scale;
+        UiRender::offsetX = savedX + x * savedUi;
+        UiRender::offsetY = savedY + y * savedUi;
+        UiRender::uiScale = savedUi * scale;
+        NewUi::mouseX = -1.0e6f;
+        NewUi::mouseY = -1.0e6f;
+        NewUi::mouseDown = false;
+        NewUi::rightClick = false;
+        NewUi::escapePending = false;
+        listScroll = 0.0f;
+        listSmooth = 0.0f;
+        chrome = 0.0f;
+        cornerRadius = MINIATURE_RADIUS;
+        pages.page = PAGE_RECOMMEND;
+        previewScale = savedUi;
+        previewing = true;
+        UiState::setFrozen(true);
+
+        frame(MINIATURE_RADIUS);
+        sidebar();
+        placeholderContent();
+        placeholderBar();
+        float buttonY = (TITLE_HEIGHT - BUTTON_SIZE) * 0.5f;
+        float backX = ::Page::left() - BUTTON_SIZE * 0.5f + TITLE_ICON * 3.0f / 24.0f + TITLE_STROKE * 0.5f;
+        backButton(backX, buttonY);
+        searchButton(backX + BUTTON_SIZE + SEARCH_GAP, buttonY);
+        settingsButton(backX + (BUTTON_SIZE + SEARCH_GAP) * 2.0f, buttonY);
+        if (!Appearance::systemFrameRunning()) {
+            windowButtons();
+        } else {
+            accountChip(layoutWidth - BUTTON_MARGIN, buttonY);
+        }
+
+        UiState::setFrozen(false);
+        previewing = false;
+        pages.page = savedPage;
+        cornerRadius = savedCorner;
+        chrome = savedChrome;
+        listScroll = savedScroll;
+        listSmooth = savedSmooth;
+        layoutWidth = savedWidth;
+        layoutHeight = savedHeight;
+        UiRender::uiScale = savedUi;
+        UiRender::offsetX = savedX;
+        UiRender::offsetY = savedY;
+        NewUi::mouseX = savedMouseX;
+        NewUi::mouseY = savedMouseY;
+        NewUi::mouseDown = savedDown;
+        NewUi::rightClick = savedRight;
+        NewUi::escapePending = savedEscape;
+        titleControls.resize(savedControls);
+        UiRender::unscissor();
     }
 
     void draw() {

@@ -14,6 +14,11 @@ namespace Icon {
     constexpr int CLOUD = 0xe088;
     constexpr int COMMENTS = 0xe40d;
     constexpr int COPY = 0xe09e;
+    constexpr int CROWN = 0xe1d6;
+    constexpr int LINK = 0xe102;
+    constexpr int COINS = 0xe097;
+    constexpr int CALENDAR_SYNC = 0xe636;
+    constexpr int USER_PEN = 0xe5fc;
     constexpr int DOWNLOAD = 0xe0b2;
     constexpr int EXTERNAL = 0xe0b9;
     constexpr int FILL = 0xe2e6;
@@ -24,6 +29,7 @@ namespace Icon {
     constexpr int HISTORY = 0xe1f5;
     constexpr int HOME = 0xe0f5;
     constexpr int IMAGE = 0xe0f6;
+    constexpr int IMPORT = 0xe22f;
     constexpr int INFO = 0xe0f9;
     constexpr int KEYBOARD = 0xe284;
     constexpr int LAYERS = 0xe529;

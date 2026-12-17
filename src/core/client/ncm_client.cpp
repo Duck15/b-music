@@ -361,6 +361,22 @@ Result<VipInfoResult> CloudMusicClient::get_vip_info() {
   return out;
 }
 
+Result<std::string> CloudMusicClient::get_sso_login_token() {
+  const auto opts = make_endpoint_options("/api/sso/login/token", "{}",
+                                          default_crypto_, false);
+  BMN_TRY_ASSIGN(const auto resp, http_.api_request(opts));
+  BMN_TRY_ASSIGN(const auto doc,
+                 parse_response_json(resp, "get_sso_login_token"));
+
+  const std::string token = j_str(doc, "token");
+  if (token.empty()) {
+    return make_error(Errc::ApiError,
+                      j_str(doc, "message", "Missing token in response"), "",
+                      j_int(doc, "code", -1));
+  }
+  return token;
+}
+
 Result<std::string> CloudMusicClient::create_qrcode_key() {
   nlohmann::json data;
   data["type"] = 3;
@@ -1260,6 +1276,205 @@ Result<DailySigninResult> CloudMusicClient::daily_signin(int type) {
     if (out.message.empty()) {
       out.message = "ok";
     }
+  }
+  return out;
+}
+
+Result<std::vector<SignLottery>> CloudMusicClient::get_sign_lotteries() {
+  const auto opts = make_endpoint_options("/api/pointmall/user/sign/config",
+                                          "{}", default_crypto_, false);
+  BMN_TRY_ASSIGN(const auto resp, http_.api_request(opts));
+  BMN_TRY_ASSIGN(const auto doc,
+                 parse_response_json(resp, "get_sign_lotteries"));
+
+  const int code = j_int(doc, "code", -1);
+  if (code != 200) {
+    return make_error(Errc::ApiError,
+                      j_str(doc, "message", "Sign config unavailable"), "",
+                      code);
+  }
+  std::vector<SignLottery> out;
+  if (doc.contains("data") && doc["data"].is_object() &&
+      doc["data"].contains("lotteryConfig") &&
+      doc["data"]["lotteryConfig"].is_array()) {
+    for (const auto &item : doc["data"]["lotteryConfig"]) {
+      SignLottery lottery{};
+      lottery.sign_day = j_int(item, "signDay", 0);
+      lottery.lottery_id = j_i64(item, "baseLotteryId", 0);
+      lottery.status = j_int(item, "baseLotteryStatus", 0);
+      if (item.contains("baseGrant") && item["baseGrant"].is_object()) {
+        lottery.grant_type = j_int(item["baseGrant"], "type", 0);
+      }
+      out.push_back(lottery);
+    }
+  }
+  return out;
+}
+
+Result<SignCalendar> CloudMusicClient::get_sign_calendar() {
+  const auto opts = make_endpoint_options("/api/pointmall/sign/calendar", "{}",
+                                          default_crypto_, false);
+  BMN_TRY_ASSIGN(const auto resp, http_.api_request(opts));
+  BMN_TRY_ASSIGN(const auto doc,
+                 parse_response_json(resp, "get_sign_calendar"));
+
+  SignCalendar out{};
+  out.code = j_int(doc, "code", -1);
+  if (out.code != 200) {
+    return make_error(Errc::ApiError,
+                      j_str(doc, "message", "Sign calendar unavailable"), "",
+                      out.code);
+  }
+  if (doc.contains("data") && doc["data"].is_object()) {
+    out.sign_str = j_str(doc["data"], "signStr");
+    out.now = j_i64(doc["data"], "curTimeStamp", 0);
+  }
+  return out;
+}
+
+Result<bool> CloudMusicClient::yunbei_sign() {
+  const auto opts = make_endpoint_options("/api/pointmall/user/sign", "{}",
+                                          default_crypto_, false);
+  BMN_TRY_ASSIGN(const auto resp, http_.api_request(opts));
+  BMN_TRY_ASSIGN(const auto doc, parse_response_json(resp, "yunbei_sign"));
+
+  const int code = j_int(doc, "code", -1);
+  if (code != 200) {
+    return make_error(Errc::ApiError, j_str(doc, "message", "Sign failed"), "",
+                      code);
+  }
+  if (doc.contains("data") && doc["data"].is_object()) {
+    return j_bool(doc["data"], "sign", false);
+  }
+  return false;
+}
+
+Result<bool> CloudMusicClient::claim_sign_lottery(std::int64_t lottery_id) {
+  nlohmann::json data;
+  data["userLotteryId"] = lottery_id;
+
+  const auto opts =
+      make_endpoint_options("/api/pointmall/user/sign/lottery/get", data.dump(),
+                            default_crypto_, false);
+  BMN_TRY_ASSIGN(const auto resp, http_.api_request(opts));
+  BMN_TRY_ASSIGN(const auto doc,
+                 parse_response_json(resp, "claim_sign_lottery"));
+
+  const int code = j_int(doc, "code", -1);
+  if (code != 200) {
+    return make_error(Errc::ApiError, j_str(doc, "message", "Claim failed"), "",
+                      code);
+  }
+  return doc.contains("data") && !doc["data"].is_null() &&
+         !(doc["data"].is_boolean() && !doc["data"].get<bool>());
+}
+
+Result<MusicSignStatus> CloudMusicClient::get_music_sign_status(int scene) {
+  nlohmann::json data;
+  data["type"] = scene;
+
+  const auto opts =
+      make_endpoint_options("/api/vipnewcenter/app/minidesk/music/sign/pc",
+                            data.dump(), default_crypto_, false);
+  BMN_TRY_ASSIGN(const auto resp, http_.api_request(opts));
+  BMN_TRY_ASSIGN(const auto doc,
+                 parse_response_json(resp, "get_music_sign_status"));
+
+  MusicSignStatus out{};
+  out.code = j_int(doc, "code", -1);
+  if (out.code != 200) {
+    return make_error(Errc::ApiError,
+                      j_str(doc, "message", "Music sign unavailable"), "",
+                      out.code);
+  }
+  if (doc.contains("data") && doc["data"].is_object()) {
+    const auto &d = doc["data"];
+    out.title = j_str(d, "text");
+    out.subtitle = j_str(d, "subText");
+    out.button = j_str(d, "btnText");
+    if (d.contains("signInfoList") && d["signInfoList"].is_array()) {
+      for (const auto &item : d["signInfoList"]) {
+        MusicSignDay day{};
+        day.label = j_str(item, "dayText");
+        day.signed_in = j_bool(item, "sign", false);
+        day.today = j_bool(item, "today", false);
+        out.days.push_back(day);
+      }
+    }
+  }
+  return out;
+}
+
+Result<bool> CloudMusicClient::music_sign() {
+  const auto opts = make_endpoint_options("/api/vip-center-bff/task/sign", "{}",
+                                          default_crypto_, false);
+  BMN_TRY_ASSIGN(const auto resp, http_.api_request(opts));
+  BMN_TRY_ASSIGN(const auto doc, parse_response_json(resp, "music_sign"));
+
+  const int code = j_int(doc, "code", -1);
+  if (code != 200) {
+    return make_error(Errc::ApiError, j_str(doc, "message", "Check-in failed"),
+                      "", code);
+  }
+  return doc.contains("data") && !doc["data"].is_null() &&
+         !(doc["data"].is_boolean() && !doc["data"].get<bool>());
+}
+
+Result<MusicSignRecord>
+CloudMusicClient::record_music_sign(std::int64_t sign_day_time) {
+  nlohmann::json data;
+  data["signDayTime"] = sign_day_time;
+  data["type"] = 1;
+
+  const auto opts = make_endpoint_options(
+      "/api/vipnewcenter/app/level/user/checkin/history/detail", data.dump(),
+      default_crypto_, false);
+  BMN_TRY_ASSIGN(const auto resp, http_.api_request(opts));
+  BMN_TRY_ASSIGN(const auto doc,
+                 parse_response_json(resp, "record_music_sign"));
+
+  const int code = j_int(doc, "code", -1);
+  if (code != 200 || !doc.contains("data") || !doc["data"].is_object()) {
+    return make_error(Errc::ApiError,
+                      j_str(doc, "message", "Music sign record failed"), "",
+                      code);
+  }
+  MusicSignRecord out{};
+  const auto &d = doc["data"];
+  out.wish_words = j_str(d, "wishWords");
+  if (d.contains("songInfo") && d["songInfo"].is_object()) {
+    const auto &song = d["songInfo"];
+    out.song_id = j_i64(song, "songId", 0);
+    out.song_name = j_str(song, "songName");
+    out.artist_name = j_str(song, "artistName");
+    out.cover_url = j_str(song, "cover");
+  }
+  return out;
+}
+
+Result<UserLevelResult> CloudMusicClient::get_user_level() {
+  const auto opts =
+      make_endpoint_options("/api/user/level", "{}", default_crypto_, false);
+  BMN_TRY_ASSIGN(const auto resp, http_.api_request(opts));
+  BMN_TRY_ASSIGN(const auto doc, parse_response_json(resp, "get_user_level"));
+
+  UserLevelResult out{};
+  out.code = j_int(doc, "code", -1);
+  if (out.code != 200) {
+    return make_error(Errc::ApiError,
+                      j_str(doc, "message", "User level unavailable"), "",
+                      out.code);
+  }
+  out.full = j_bool(doc, "full", false);
+  if (doc.contains("data") && doc["data"].is_object()) {
+    const auto &d = doc["data"];
+    out.level = j_int(d, "level", 0);
+    out.progress = j_double(d, "progress", 0.0);
+    out.now_play_count = j_int(d, "nowPlayCount", 0);
+    out.next_play_count = j_int(d, "nextPlayCount", 0);
+    out.now_login_count = j_int(d, "nowLoginCount", 0);
+    out.next_login_count = j_int(d, "nextLoginCount", 0);
+    out.info = j_str(d, "info");
   }
   return out;
 }

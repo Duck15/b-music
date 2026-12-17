@@ -54,5 +54,7 @@ namespace MainWindow {
     std::string pageName();
     bool isDragArea(float x, float y);
     void claimTitle(float x, float y, float w, float h);
+    float miniatureRadius(float w, float h);
+    void miniature(float x, float y, float w, float h);
     void draw();
 }
