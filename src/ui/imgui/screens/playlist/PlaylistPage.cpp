@@ -90,6 +90,8 @@ namespace PlaylistPage {
         Finder finder;
         About about;
         std::unordered_set<std::int64_t> unfolded;
+        std::int64_t locatingPlaylist = 0;
+        std::int64_t locatingSong = 0;
 
         std::string titleOf(const Playlists::Detail& detail) {
             return detail.id == Library::liked() ? std::string("我喜欢的音乐") : detail.name;
@@ -745,6 +747,8 @@ namespace PlaylistPage {
     void open(std::int64_t id) {
         tab = TAB_SONGS;
         draft.id = 0;
+        locatingPlaylist = 0;
+        locatingSong = 0;
         finder = Finder();
         finder.id = id;
         UiInput::set(FIND_INPUT, "");
@@ -815,9 +819,53 @@ namespace PlaylistPage {
                 : subscriberList != nullptr ? subscribersHeight(*subscriberList, width)
                                             : songsHeight(detail, hits);
         float contentH = bodyOffset + bodyH + MainWindow::contentInset();
-        Page::Scroll scroll("playlist#" + std::to_string(id) + "#" + std::to_string(tab), top, bottom, contentH, left,
-                            width);
+        int playingRow = -1;
+        if (tab == TAB_SONGS) {
+            if (hits != nullptr) {
+                for (size_t i = 0; i < hits->size(); i++) {
+                    if (MusicRows::isPlaying(detail.tracks[(size_t) (*hits)[i]])) {
+                        playingRow = (int) i;
+                        break;
+                    }
+                }
+            } else {
+                playingRow = MusicRows::playingIndex(detail.tracks);
+            }
+        }
+        const MusicSearch::Song* current = Player::current();
+        bool deferred = tab == TAB_SONGS && playingRow < 0 && hits == nullptr && detail.more() && current != nullptr &&
+                current->id > 0 &&
+                std::find(detail.trackIds.begin(), detail.trackIds.end(), current->id) != detail.trackIds.end();
+        std::string scrollId = "playlist#" + std::to_string(id) + "#" + std::to_string(tab);
+        float safeBottom = bottom - MainWindow::contentInset();
+        float viewH = std::max(0.0f, safeBottom - top);
+        float maxScroll = std::max(0.0f, contentH - (bottom - top));
+        if (locatingPlaylist == id && locatingSong > 0) {
+            if (tab != TAB_SONGS || hits != nullptr || current == nullptr || current->id != locatingSong ||
+                !detail.problem.empty()) {
+                locatingPlaylist = 0;
+                locatingSong = 0;
+            } else if (playingRow >= 0) {
+                Page::scrollTo(scrollId,
+                               MusicRows::locateTarget(bodyOffset, playingRow, MusicRows::ROW_H, viewH, maxScroll));
+                MusicRows::flashPlaying();
+                locatingPlaylist = 0;
+                locatingSong = 0;
+            } else if (detail.more()) {
+                if (!detail.fetching) {
+                    Playlists::more(id);
+                }
+            } else if (!detail.fetching) {
+                locatingPlaylist = 0;
+                locatingSong = 0;
+            }
+        }
+        bool locating = locatingPlaylist == id && locatingSong > 0;
+        bool canLocate = tab == TAB_SONGS && ((playingRow >= 0 && maxScroll > 1.0f) || deferred);
+        Page::Scroll scroll(scrollId, top, bottom, contentH, left, width);
         bool blocked = scroll.begin();
+        MusicRows::Locate locate =
+                MusicRows::prepareLocate("playlist#locate", right, safeBottom, canLocate, locating, Page::occluded());
         float y = top - scroll.offset;
         if (y + headerH > top) {
             header(detail, left, right, y, true, blocked);
@@ -845,9 +893,22 @@ namespace PlaylistPage {
         } else if (subscriberList != nullptr) {
             subscribers(id, *subscriberList, left, right, bodyY, top, bottom, blocked);
         } else {
-            songs(detail, hits, query, left, right, bodyY, top, bottom, blocked);
+            songs(detail, hits, query, left, right, bodyY, top, bottom, blocked || locate.hovered);
         }
         scroll.end();
+        if (MusicRows::drawLocate(locate, Page::occluded())) {
+            if (playingRow >= 0) {
+                locatingPlaylist = 0;
+                locatingSong = 0;
+                Page::scrollTo(scrollId,
+                               MusicRows::locateTarget(bodyOffset, playingRow, MusicRows::ROW_H, viewH, maxScroll));
+                MusicRows::flashPlaying();
+            } else if (deferred && current != nullptr) {
+                locatingPlaylist = id;
+                locatingSong = current->id;
+                Playlists::more(id);
+            }
+        }
         if (hits != nullptr && detail.more() && !detail.fetching && detail.problem.empty()) {
             Playlists::more(id);
             return;

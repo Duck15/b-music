@@ -43,6 +43,7 @@ public:
     bool isOpen() override;
     void release() override;
     void draw() override;
+    bool scroll(double amount) override;
 };
 
 class PopupOverlay final : public Overlay {

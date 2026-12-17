@@ -332,8 +332,15 @@ namespace HomePage {
         bool footer = !signedIn || daily.loading || !daily.problem.empty() || daily.songs.empty();
         float listH = (float) daily.songs.size() * MusicRows::ROW_H + MusicGrid::footerHeight(footer);
         float contentH = listOffset + listH + MainWindow::contentInset();
+        int playingRow = MusicRows::playingIndex(daily.songs);
+        float safeBottom = bottom - MainWindow::contentInset();
+        float viewH = std::max(0.0f, safeBottom - top);
+        float maxScroll = std::max(0.0f, contentH - (bottom - top));
+        bool canLocate = playingRow >= 0 && maxScroll > 1.0f;
         Page::Scroll scroll("daily", top, bottom, contentH, left, width);
         bool blocked = scroll.begin();
+        MusicRows::Locate locate =
+                MusicRows::prepareLocate("daily#locate", right, safeBottom, canLocate, false, Page::occluded());
         float y = top - scroll.offset;
         if (y + DAILY_COVER > top) {
             calendar(left, y, DAILY_COVER, 12.0f, 0xF);
@@ -358,7 +365,7 @@ namespace HomePage {
             }
         }
         float listY = y + listOffset;
-        MusicRows::songs("daily", daily.songs, left, listY, width, top, bottom, blocked);
+        MusicRows::songs("daily", daily.songs, left, listY, width, top, bottom, blocked || locate.hovered);
         float footY = listY + (float) daily.songs.size() * MusicRows::ROW_H;
         if (!signedIn) {
             const std::string text = "登录后查看每日推荐";
@@ -377,5 +384,10 @@ namespace HomePage {
             Home::refresh();
         }
         scroll.end();
+        if (MusicRows::drawLocate(locate, Page::occluded())) {
+            Page::scrollTo("daily",
+                           MusicRows::locateTarget(listOffset, playingRow, MusicRows::ROW_H, viewH, maxScroll));
+            MusicRows::flashPlaying();
+        }
     }
 }

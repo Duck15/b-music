@@ -35,6 +35,7 @@ namespace Icon {
     constexpr int LAYERS = 0xe529;
     constexpr int LIST_MUSIC = 0xe2e0;
     constexpr int LIST_ORDERED = 0xe1d1;
+    constexpr int LOCATE = 0xe1db;
     constexpr int LOG_IN = 0xe10d;
     constexpr int LOG_OUT = 0xe10e;
     constexpr int LYRICS = 0xe0cc;

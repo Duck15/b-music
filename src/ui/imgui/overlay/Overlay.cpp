@@ -1,4 +1,5 @@
 #include "Overlay.h"
+#include "../menu/ContextMenu.h"
 #include "../menu/MenuItems.h"
 #include "../panel/NewUi.h"
 #include "../value/Values.h"
@@ -120,6 +121,11 @@ void MenuOverlay::release() {
 
 void MenuOverlay::draw() {
     NewUi::menuLayer();
+}
+
+bool MenuOverlay::scroll(double amount) {
+    NewUi::contextMenu.scroll(NewUi::mouseX, NewUi::mouseY, amount);
+    return true;
 }
 
 bool PopupOverlay::isOpen() {
