@@ -138,6 +138,7 @@ namespace Player {
         Blend blend;
         std::shared_ptr<MediaSession> fading;
         bool automixEnabled = false;
+        PreviousAction prevAction = PreviousAction::Restart;
         bool official = false;
 
         bool special(Mode value) {
@@ -609,6 +610,7 @@ namespace Player {
             data["playbackSpeed"] = playbackSpeed;
             data["unblock"] = unblockEnabled;
             data["automix"] = automixEnabled;
+            data["previousAction"] = (int) prevAction;
             data["volumeBalance"] = balanceEnabled;
             data["outputDevice"] = outputName;
             data["playMode"] = (int) playMode;
@@ -1039,6 +1041,8 @@ namespace Player {
         playbackSpeed = std::clamp(data.value("playbackSpeed", 1.0), 0.5, 2.0);
         unblockEnabled = data.value("unblock", true);
         automixEnabled = data.value("automix", false);
+        prevAction = (PreviousAction) std::clamp(data.value("previousAction", (int) PreviousAction::Restart), 0,
+                                                 PREVIOUS_ACTION_COUNT - 1);
         balanceEnabled = data.value("volumeBalance", false);
         outputName = data.value("outputDevice", std::string());
         playMode = (Mode) std::clamp(data.value("playMode", (int) Mode::Loop), 0, MODE_COUNT - 1);
@@ -1307,7 +1311,7 @@ namespace Player {
     }
 
     void previous() {
-        if (session && position() > 3.0) {
+        if (prevAction == PreviousAction::Restart && session && position() > 3.0) {
             seek(0.0);
             return;
         }
@@ -1443,6 +1447,18 @@ namespace Player {
 
     void setAutomix(bool value) {
         automixEnabled = value;
+        persist();
+    }
+
+    PreviousAction previousAction() {
+        return prevAction;
+    }
+
+    void setPreviousAction(PreviousAction value) {
+        if (value == prevAction) {
+            return;
+        }
+        prevAction = value;
         persist();
     }
 

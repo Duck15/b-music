@@ -20,6 +20,7 @@
 
 #include "ui/imgui/menu/MenuItem.h"
 #include "ui/imgui/menu/MenuItems.h"
+#include "ui/imgui/overlay/UiOverlays.h"
 #include "ui/imgui/panel/NewUi.h"
 #include "ui/imgui/panel/UiCommon.h"
 #include "ui/imgui/panel/UiCursor.h"
@@ -31,10 +32,14 @@
 #include "ui/imgui/panel/UiWidgets.h"
 #include "ui/imgui/theme/ThemeStyle.h"
 
+#include "imgui.h"
+
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <unordered_map>
+#include <vector>
 
 namespace PlayerBar {
 
@@ -54,6 +59,13 @@ namespace PlayerBar {
         constexpr float DOCK_MIX = 0.3f;
         constexpr float TOOL_STEP = HIT + 8.0f;
         constexpr float BADGE_SPACE = 6.0f;
+        constexpr float OVERFLOW_PAD = 6.0f;
+        constexpr float OVERFLOW_GAP = 4.0f;
+        constexpr float OVERFLOW_CELL_W = 40.0f;
+        constexpr float OVERFLOW_CELL_H = 38.0f;
+        constexpr float OVERFLOW_CELL_RADIUS = 8.0f;
+        constexpr float OVERFLOW_EDGE = 8.0f;
+        constexpr double OVERFLOW_REOPEN_DELAY = 0.2;
         constexpr int GLASS_ALPHA = 158;
         constexpr float BAND = 3.0f;
         constexpr float BAND_HOVER = 5.0f;
@@ -352,78 +364,541 @@ namespace PlayerBar {
             UiRender::rect(x, y, w, LINE, UiTheme::overlay(22));
         }
 
-        void right(const MusicSearch::Song& song, float start, float end, float cy, bool blocked) {
-            float volumeX = volumeButton(end, cy, blocked);
-            float qualityX = volumeX - TOOL_STEP;
-            std::string label = Player::level().empty() ? Player::qualityName(Player::quality()) : Player::level();
-            bool menuOpen = NewUi::menuOwner == QUALITY_MENU;
-            if (MusicRows::shapeButton("player#quality", (int) SvgIcon::Shape::Quality, "音质：" + label, qualityX, cy,
-                                       ICON_SIZE, menuOpen ? UiTheme::textPrimary() : UiTheme::textMuted(),
-                                       UiTheme::textPrimary(), blocked)) {
-                qualityMenu(qualityX + HIT * 0.5f, cy - HIT * 0.5f - 4.0f);
+        void right(const MusicSearch::Song& song, float start, float end, float cy, bool blocked);
+
+        enum class Tool {
+            Dislike,
+            Like,
+            Comment,
+            DesktopLyrics,
+            Together,
+            Speed,
+            Quality,
+            Volume
+        };
+
+        constexpr std::array<Tool, 8> DISPLAY_ORDER = {
+                Tool::Dislike, Tool::Like, Tool::Comment, Tool::DesktopLyrics,
+                Tool::Together, Tool::Speed, Tool::Quality, Tool::Volume};
+
+        constexpr std::array<Tool, 8> PRIORITY = {
+                Tool::Like, Tool::Comment, Tool::Volume, Tool::Quality,
+                Tool::Speed, Tool::DesktopLyrics, Tool::Together, Tool::Dislike};
+
+        struct RectBox {
+            float x = 0.0f;
+            float y = 0.0f;
+            float w = 0.0f;
+            float h = 0.0f;
+
+            bool contains(float px, float py) const {
+                return w > 0.0f && h > 0.0f && px >= x && px <= x + w && py >= y && py <= y + h;
             }
-            float speedX = qualityX - stepFor(normalSpeed() ? std::string() : speedLabel(Player::speed()));
-            speedButton(speedX, cy, blocked);
-            float togetherX = speedX - TOOL_STEP;
-            if (togetherX - HIT * 0.5f < start) {
-                return;
+        };
+
+        bool overflowOpened = false;
+        bool overflowRegistered = false;
+        float overflowAnchorX = 0.0f;
+        float overflowAnchorBottom = 0.0f;
+        float overflowRectX = 0.0f;
+        float overflowRectY = 0.0f;
+        float overflowRectW = 0.0f;
+        float overflowRectH = 0.0f;
+        double overflowClosedAt = -10.0;
+        long long overflowFrame = -1;
+        MusicSearch::Song overflowSong{};
+        std::vector<Tool> overflowItems;
+        RectBox overflowVolumeCell{};
+
+        std::string toolBadge(Tool tool, const MusicSearch::Song& song) {
+            switch (tool) {
+                case Tool::Like: return Player::likes();
+                case Tool::Comment: return song.id > 0 ? Comments::countLabel(Comments::Kind::Song, song.id) : std::string();
+                case Tool::Speed: return normalSpeed() ? std::string() : speedLabel(Player::speed());
+                default: return std::string();
             }
-            TogetherPanel::setAnchor(togetherX, cy - HIT * 0.5f - 4.0f);
-            bool together = Together::active();
-            bool togetherLit = together || TogetherPanel::isOpen();
-            if (MusicRows::shapeButton("player#together", (int) SvgIcon::Shape::Headphones,
-                                       together ? "一起听中" : "一起听", togetherX, cy, ICON_SIZE,
-                                       togetherLit ? UiTheme::textPrimary() : UiTheme::textMuted(),
-                                       UiTheme::textPrimary(), blocked)) {
-                if (!Account::signedIn()) {
-                    LoginDialog::open();
-                } else {
-                    TogetherPanel::toggle();
+        }
+
+        float rightExtent(const std::string& count) {
+            return std::max(HIT * 0.5f, std::ceil(MusicRows::badgeReach(count, ICON_SIZE)));
+        }
+
+        float rowWidth(const std::vector<Tool>& items, const MusicSearch::Song& song, bool withToggle) {
+            if (items.empty()) {
+                return withToggle ? HIT : 0.0f;
+            }
+            float total = HIT * 0.5f + (withToggle ? TOOL_STEP : 0.0f);
+            for (size_t i = 0; i + 1 < items.size(); i++) {
+                total += stepFor(toolBadge(items[i], song));
+            }
+            total += rightExtent(toolBadge(items.back(), song));
+            return total;
+        }
+
+        bool containsTool(const std::vector<Tool>& items, Tool target) {
+            return std::find(items.begin(), items.end(), target) != items.end();
+        }
+
+        std::vector<Tool> sortDisplayOrder(const std::vector<Tool>& items) {
+            std::vector<Tool> sorted;
+            sorted.reserve(items.size());
+            for (Tool tool : DISPLAY_ORDER) {
+                if (containsTool(items, tool)) {
+                    sorted.push_back(tool);
                 }
             }
-            if (Together::room().stage == Together::Stage::Live) {
-                UiRender::circle(togetherX + ICON_SIZE * 0.55f, cy - ICON_SIZE * 0.55f, 3.0f, UiTheme::textPrimary());
+            return sorted;
+        }
+
+        void drawInlineTool(Tool tool, const MusicSearch::Song& song, float x, float cy, bool blocked) {
+            switch (tool) {
+                case Tool::Volume: {
+                    VolumePopup::setAnchor(x, cy - HIT * 0.5f - 4.0f);
+                    bool silent = Player::muted() || Player::volume() <= 0.0f;
+                    int shape = (int) volumeShape(silent);
+                    bool volumeOpen = VolumePopup::isOpen();
+                    if (MusicRows::shapeButton("player#volume", shape, "音量", x, cy, ICON_SIZE,
+                                               volumeOpen ? UiTheme::textPrimary() : UiTheme::textMuted(),
+                                               UiTheme::textPrimary(), blocked)) {
+                        VolumePopup::toggle();
+                    }
+                    if (!blocked && NewUi::hit(x - HIT * 0.5f, cy - HIT * 0.5f, HIT, HIT) && NewUi::wheel() != 0.0f) {
+                        float base = Player::muted() ? 0.0f : Player::volume();
+                        Player::setVolume(std::clamp(base + NewUi::wheel() * 0.05f, 0.0f, 1.0f));
+                        if (Player::muted()) {
+                            Player::setMuted(false);
+                        }
+                        Player::remember();
+                    }
+                    break;
+                }
+                case Tool::Quality: {
+                    std::string label = Player::level().empty() ? Player::qualityName(Player::quality()) : Player::level();
+                    bool menuOpen = NewUi::menuOwner == QUALITY_MENU;
+                    if (MusicRows::shapeButton("player#quality", (int) SvgIcon::Shape::Quality, "音质：" + label, x, cy,
+                                               ICON_SIZE, menuOpen ? UiTheme::textPrimary() : UiTheme::textMuted(),
+                                               UiTheme::textPrimary(), blocked)) {
+                        qualityMenu(x + HIT * 0.5f, cy - HIT * 0.5f - 4.0f);
+                    }
+                    break;
+                }
+                case Tool::Speed:
+                    speedButton(x, cy, blocked);
+                    break;
+                case Tool::Together: {
+                    TogetherPanel::setAnchor(x, cy - HIT * 0.5f - 4.0f);
+                    bool together = Together::active();
+                    bool togetherLit = together || TogetherPanel::isOpen();
+                    if (MusicRows::shapeButton("player#together", (int) SvgIcon::Shape::Headphones,
+                                               together ? "一起听中" : "一起听", x, cy, ICON_SIZE,
+                                               togetherLit ? UiTheme::textPrimary() : UiTheme::textMuted(),
+                                               UiTheme::textPrimary(), blocked)) {
+                        if (!Account::signedIn()) {
+                            LoginDialog::open();
+                        } else {
+                            TogetherPanel::toggle();
+                        }
+                    }
+                    if (Together::room().stage == Together::Stage::Live) {
+                        UiRender::circle(x + ICON_SIZE * 0.55f, cy - ICON_SIZE * 0.55f, 3.0f, UiTheme::textPrimary());
+                    }
+                    break;
+                }
+                case Tool::DesktopLyrics: {
+                    bool desktop = DesktopLyrics::enabled();
+                    if (MusicRows::shapeButton("player#desktopLyrics", (int) SvgIcon::Shape::Captions,
+                                               desktop ? "关闭桌面歌词" : "打开桌面歌词", x, cy, ICON_SIZE,
+                                               desktop ? UiTheme::textPrimary() : UiTheme::textMuted(),
+                                               UiTheme::textPrimary(), blocked)) {
+                        DesktopLyrics::setEnabled(!desktop);
+                    }
+                    break;
+                }
+                case Tool::Comment: {
+                    std::string comments = Comments::countLabel(Comments::Kind::Song, song.id);
+                    if (MusicRows::commentButton("player#comment", x, cy, ICON_SIZE, blocked, comments)) {
+                        MainWindow::showSong(song);
+                    }
+                    break;
+                }
+                case Tool::Like: {
+                    bool liked = Library::likes(song.id);
+                    std::string likes = Player::likes();
+                    if (MusicRows::heartButton("player#like", liked, x, cy, ICON_SIZE, blocked, std::string(), likes)) {
+                        if (!Account::signedIn()) {
+                            LoginDialog::open();
+                        } else {
+                            Library::like(song.id, !liked, song.name);
+                        }
+                    }
+                    break;
+                }
+                case Tool::Dislike: {
+                    if (MusicRows::shapeButton("player#dislike", (int) SvgIcon::Shape::ThumbsDown, "不喜欢这首", x, cy,
+                                               ICON_SIZE, UiTheme::textMuted(), UiTheme::textPrimary(), blocked)) {
+                        Player::dislike();
+                    }
+                    break;
+                }
             }
-            float lyricsX = togetherX;
-            if (DesktopLyrics::supported()) {
-                lyricsX = togetherX - TOOL_STEP;
-                if (lyricsX - HIT * 0.5f < start) {
+        }
+
+        void paintOverflow();
+
+        class OverflowLayer final : public Overlay {
+        public:
+            bool isOpen() override {
+                return overflowOpened;
+            }
+
+            void release() override {
+                overflowOpened = false;
+                overflowClosedAt = ImGui::GetTime();
+            }
+
+            void draw() override {
+                paintOverflow();
+            }
+
+            bool scroll(double amount) override {
+                if (overflowVolumeCell.contains(NewUi::mouseX, NewUi::mouseY) &&
+                    containsTool(overflowItems, Tool::Volume)) {
+                    float base = Player::muted() ? 0.0f : Player::volume();
+                    Player::setVolume(std::clamp(base + (float) amount * 0.05f, 0.0f, 1.0f));
+                    if (Player::muted()) {
+                        Player::setMuted(false);
+                    }
+                    Player::remember();
+                    return true;
+                }
+                return contains(NewUi::mouseX, NewUi::mouseY);
+            }
+
+            bool bounded() override {
+                return true;
+            }
+
+            bool contains(float x, float y) override {
+                return x >= overflowRectX && x <= overflowRectX + overflowRectW && y >= overflowRectY &&
+                        y <= overflowRectY + overflowRectH;
+            }
+        };
+
+        OverflowLayer overflowLayer;
+
+        void toggleOverflow() {
+            if (overflowOpened) {
+                closeOverflow();
+                return;
+            }
+            if (ImGui::GetTime() - overflowClosedAt < OVERFLOW_REOPEN_DELAY) {
+                return;
+            }
+            if (!overflowRegistered) {
+                overflowRegistered = true;
+                UiOverlays::addLayerBefore(&overflowLayer, UiOverlays::sub);
+            }
+            UiOverlays::openOn(nullptr, &overflowLayer);
+            overflowOpened = true;
+        }
+
+        bool overflowSubmenuOpen(const std::vector<Tool>& folded) {
+            return (containsTool(folded, Tool::Volume) && VolumePopup::isOpen()) ||
+                    (containsTool(folded, Tool::Together) && TogetherPanel::isOpen()) ||
+                    (containsTool(folded, Tool::Quality) && NewUi::menuOwner == QUALITY_MENU) ||
+                    (containsTool(folded, Tool::Speed) && NewUi::menuOwner == SPEED_MENU);
+        }
+
+        std::string toolHint(Tool tool, const MusicSearch::Song& song) {
+            switch (tool) {
+                case Tool::Volume: return "音量";
+                case Tool::Quality: {
+                    std::string label = Player::level().empty() ? Player::qualityName(Player::quality()) : Player::level();
+                    return "音质：" + label;
+                }
+                case Tool::Speed: return "倍速播放";
+                case Tool::Together: return Together::active() ? "一起听中" : "一起听";
+                case Tool::DesktopLyrics: return DesktopLyrics::enabled() ? "关闭桌面歌词" : "打开桌面歌词";
+                case Tool::Comment: return "评论";
+                case Tool::Like: return Library::likes(song.id) ? "取消喜欢" : "喜欢";
+                case Tool::Dislike: return "不喜欢这首";
+            }
+            return std::string();
+        }
+
+        bool toolActive(Tool tool) {
+            switch (tool) {
+                case Tool::Volume: return VolumePopup::isOpen();
+                case Tool::Quality: return NewUi::menuOwner == QUALITY_MENU;
+                case Tool::Speed: return NewUi::menuOwner == SPEED_MENU;
+                case Tool::Together: return Together::active() || TogetherPanel::isOpen();
+                case Tool::DesktopLyrics: return DesktopLyrics::enabled();
+                default: return false;
+            }
+        }
+
+        void drawOverflowCell(Tool tool, float cellX, float cellY, float cellW, float cellH, bool blocked) {
+            std::string id = "player#overflow#";
+            switch (tool) {
+                case Tool::Dislike: id += "dislike"; break;
+                case Tool::Like: id += "like"; break;
+                case Tool::Comment: id += "comment"; break;
+                case Tool::DesktopLyrics: id += "desktopLyrics"; break;
+                case Tool::Together: id += "together"; break;
+                case Tool::Speed: id += "speed"; break;
+                case Tool::Quality: id += "quality"; break;
+                case Tool::Volume: id += "volume"; break;
+            }
+            bool hovered = !blocked && NewUi::hit(cellX, cellY, cellW, cellH);
+            float lit = UiState::motion(id + "#hover", hovered ? 1.0f : 0.0f, 20.0f);
+            bool active = toolActive(tool);
+            if (active) {
+                UiRender::roundRect(cellX, cellY, cellW, cellH, OVERFLOW_CELL_RADIUS, UiTheme::overlay(18));
+            }
+            if (lit > 0.01f) {
+                UiRender::roundRect(cellX, cellY, cellW, cellH, OVERFLOW_CELL_RADIUS,
+                                    UiTheme::overlay(Ui::round(28.0f * lit)));
+            }
+            std::string badge = toolBadge(tool, overflowSong);
+            float reach = MusicRows::badgeReach(badge, ICON_SIZE);
+            float shift = std::max(0.0f, reach - ICON_SIZE * 1.15f * 0.5f) * 0.5f;
+            float cx = cellX + cellW * 0.5f - shift;
+            float cy = cellY + cellH * 0.5f;
+            float iconSize = ICON_SIZE * 1.15f;
+            bool liked = tool == Tool::Like && Library::likes(overflowSong.id);
+            uint32_t rest = active ? UiTheme::textPrimary() : UiTheme::textMuted();
+            uint32_t ink = liked ? UiRender::mix(UiTheme::danger(), 0xFFFFFFFFu, 0.12f * lit)
+                                 : UiRender::mix(rest, UiTheme::textPrimary(), lit);
+            SvgIcon::Shape shape = SvgIcon::Shape::Heart;
+            switch (tool) {
+                case Tool::Volume: shape = volumeShape(Player::muted() || Player::volume() <= 0.0f); break;
+                case Tool::Quality: shape = SvgIcon::Shape::Quality; break;
+                case Tool::Speed: shape = SvgIcon::Shape::Gauge; break;
+                case Tool::Together: shape = SvgIcon::Shape::Headphones; break;
+                case Tool::DesktopLyrics: shape = SvgIcon::Shape::Captions; break;
+                case Tool::Comment: shape = SvgIcon::Shape::Comment; break;
+                case Tool::Like: shape = SvgIcon::Shape::Heart; break;
+                case Tool::Dislike: shape = SvgIcon::Shape::ThumbsDown; break;
+            }
+            if (badge.empty()) {
+                SvgIcon::draw(shape, cx, cy, iconSize, ink, liked);
+            } else {
+                uint32_t label = liked ? ink : UiRender::mix(UiTheme::textSecondary(), UiTheme::textPrimary(), lit);
+                float unit = iconSize / 24.0f;
+                float font = std::max(9.0f * unit, 8.0f);
+                float grow = font / (9.0f * unit);
+                int family = badge.find_first_not_of("0123456789wk+") == std::string::npos ? UiFont::DIGITS
+                                                                                            : UiFont::MEDIUM;
+                SvgIcon::Badge desc{badge,
+                                    family,
+                                    font,
+                                    (17.6f - 12.0f) * unit,
+                                    (5.7f - 12.0f) * unit,
+                                    (20.6f - 12.0f) * unit,
+                                    (5.4f - 12.0f) * unit,
+                                    5.02f * unit * grow};
+                SvgIcon::draw(shape, cx, cy, iconSize, ink, liked, desc, label);
+            }
+            if (tool == Tool::Together && Together::room().stage == Together::Stage::Live) {
+                UiRender::circle(cx + ICON_SIZE * 0.55f, cy - ICON_SIZE * 0.55f, 3.0f, UiTheme::textPrimary());
+            }
+            if (tool == Tool::Volume) {
+                overflowVolumeCell = {cellX, cellY, cellW, cellH};
+            }
+            if (hovered) {
+                UiCursor::hand();
+                Page::tooltip(toolHint(tool, overflowSong), cellX, cellY, cellW, cellH);
+            }
+            if (blocked || !NewUi::click(cellX, cellY, cellW, cellH)) {
+                return;
+            }
+            UiSound::request(UiSound::TICK);
+            switch (tool) {
+                case Tool::DesktopLyrics:
+                    DesktopLyrics::setEnabled(!DesktopLyrics::enabled());
+                    break;
+                case Tool::Like:
+                    if (!Account::signedIn()) {
+                        closeOverflow();
+                        LoginDialog::open();
+                    } else {
+                        Library::like(overflowSong.id, !liked, overflowSong.name);
+                    }
+                    break;
+                case Tool::Comment:
+                    closeOverflow();
+                    MainWindow::showSong(overflowSong);
+                    break;
+                case Tool::Dislike:
+                    closeOverflow();
+                    Player::dislike();
+                    break;
+                case Tool::Quality:
+                    closeOverflow();
+                    qualityMenu(overflowAnchorX + HIT * 0.5f, overflowAnchorBottom + 2.0f);
+                    break;
+                case Tool::Speed:
+                    closeOverflow();
+                    speedMenu(overflowAnchorX + HIT * 0.5f, overflowAnchorBottom + 2.0f);
+                    break;
+                case Tool::Together:
+                    closeOverflow();
+                    if (!Account::signedIn()) {
+                        LoginDialog::open();
+                    } else {
+                        TogetherPanel::setAnchor(overflowAnchorX, overflowAnchorBottom + 2.0f);
+                        TogetherPanel::toggle();
+                    }
+                    break;
+                case Tool::Volume:
+                    closeOverflow();
+                    VolumePopup::setAnchor(overflowAnchorX, overflowAnchorBottom + 2.0f);
+                    VolumePopup::toggle();
+                    break;
+            }
+        }
+
+        void paintOverflow() {
+            if (overflowOpened &&
+                (overflowItems.empty() || overflowFrame != NewUi::frameCounter || Player::current() == nullptr)) {
+                closeOverflow();
+                return;
+            }
+            float open = UiState::motionFrom("player#overflow#open", overflowOpened ? 1.0f : 0.0f, 16.0f, 0.0f);
+            if (open < 0.002f || overflowItems.empty()) {
+                return;
+            }
+            float eased = 1.0f - (float) std::pow(1.0f - open, 3.0);
+            float slideOffset = (1.0f - eased) * 8.0f;
+            int n = (int) overflowItems.size();
+            int cols = n <= 4 ? n : std::min(4, (n + 1) / 2);
+            int rows = (n + cols - 1) / cols;
+            float cellW = OVERFLOW_CELL_W;
+            for (Tool tool : overflowItems) {
+                float reach = MusicRows::badgeReach(toolBadge(tool, overflowSong), ICON_SIZE);
+                float neededW = std::ceil(ICON_SIZE * 1.15f * 0.5f + std::max(ICON_SIZE * 1.15f * 0.5f, reach) + 14.0f);
+                cellW = std::max(cellW, neededW);
+            }
+            overflowRectW = OVERFLOW_PAD * 2.0f + cols * cellW + (cols - 1) * OVERFLOW_GAP;
+            overflowRectH = OVERFLOW_PAD * 2.0f + rows * OVERFLOW_CELL_H + (rows - 1) * OVERFLOW_GAP;
+            MainWindow::Rect panel = MainWindow::panel();
+            float minX = docked() ? OVERFLOW_EDGE : panel.x + OVERFLOW_EDGE;
+            float maxX = docked() ? MainWindow::width() - overflowRectW - OVERFLOW_EDGE
+                                  : panel.x + panel.w - overflowRectW - OVERFLOW_EDGE;
+            overflowRectX = std::clamp(overflowAnchorX - overflowRectW * 0.5f, minX, std::max(minX, maxX));
+            overflowRectY = overflowAnchorBottom - overflowRectH + slideOffset;
+            float saved = UiRender::alphaMul;
+            UiRender::alphaMul = saved * open;
+            UiRender::shadow(overflowRectX, overflowRectY, overflowRectW, overflowRectH, Page::CARD_RADIUS, 16.0f, 4.0f,
+                             UiRender::color(0, 0, 0, 80));
+            Page::card(overflowRectX, overflowRectY, overflowRectW, overflowRectH);
+            if (overflowOpened) {
+                NewUi::markOverlayUnion(overflowRectX, overflowRectY, overflowRectW, overflowRectH);
+            }
+            overflowVolumeCell = {};
+            bool blocked = !overflowOpened;
+            for (int i = 0; i < n; i++) {
+                int r = i / cols;
+                int c = i % cols;
+                float cellX = overflowRectX + OVERFLOW_PAD + c * (cellW + OVERFLOW_GAP);
+                float cellY = overflowRectY + OVERFLOW_PAD + r * (OVERFLOW_CELL_H + OVERFLOW_GAP);
+                drawOverflowCell(overflowItems[(size_t) i], cellX, cellY, cellW, OVERFLOW_CELL_H, blocked);
+            }
+            UiRender::alphaMul = saved;
+        }
+
+        void right(const MusicSearch::Song& song, float start, float end, float cy, bool blocked) {
+            std::vector<Tool> available;
+            for (Tool tool : DISPLAY_ORDER) {
+                if (tool == Tool::DesktopLyrics && !DesktopLyrics::supported()) {
+                    continue;
+                }
+                if ((tool == Tool::Comment || tool == Tool::Like) && song.id <= 0) {
+                    continue;
+                }
+                if (tool == Tool::Dislike && (song.id <= 0 || Player::mode() != Player::Mode::Roam)) {
+                    continue;
+                }
+                available.push_back(tool);
+            }
+            float avail = std::max(0.0f, end - start);
+            if (rowWidth(available, song, false) <= avail) {
+                overflowItems.clear();
+                closeOverflow();
+                if (available.empty()) {
                     return;
                 }
-                bool desktop = DesktopLyrics::enabled();
-                if (MusicRows::shapeButton("player#desktopLyrics", (int) SvgIcon::Shape::Captions,
-                                           desktop ? "关闭桌面歌词" : "打开桌面歌词", lyricsX, cy, ICON_SIZE,
-                                           desktop ? UiTheme::textPrimary() : UiTheme::textMuted(),
-                                           UiTheme::textPrimary(), blocked)) {
-                    DesktopLyrics::setEnabled(!desktop);
+                float x = end - rightExtent(toolBadge(available.back(), song));
+                for (int i = (int) available.size() - 1; i >= 0; i--) {
+                    drawInlineTool(available[(size_t) i], song, x, cy, blocked);
+                    if (i > 0) {
+                        x -= stepFor(toolBadge(available[(size_t) (i - 1)], song));
+                    }
                 }
-            }
-            if (song.id <= 0) {
                 return;
             }
-            std::string comments = Comments::countLabel(Comments::Kind::Song, song.id);
-            std::string likes = Player::likes();
-            float commentX = lyricsX - stepFor(comments);
-            float heartX = commentX - stepFor(likes);
-            if (heartX - HIT * 0.5f < start) {
-                return;
-            }
-            if (MusicRows::commentButton("player#comment", commentX, cy, ICON_SIZE, blocked, comments)) {
-                MainWindow::showSong(song);
-            }
-            bool liked = Library::likes(song.id);
-            if (MusicRows::heartButton("player#like", liked, heartX, cy, ICON_SIZE, blocked, std::string(), likes)) {
-                if (!Account::signedIn()) {
-                    LoginDialog::open();
+            std::vector<Tool> chosen;
+            for (Tool tool : PRIORITY) {
+                if (!containsTool(available, tool)) {
+                    continue;
+                }
+                std::vector<Tool> candidate = chosen;
+                candidate.push_back(tool);
+                candidate = sortDisplayOrder(candidate);
+                if (rowWidth(candidate, song, true) <= avail) {
+                    chosen = std::move(candidate);
                 } else {
-                    Library::like(song.id, !liked, song.name);
+                    break;
                 }
             }
-            float dislikeX = heartX - TOOL_STEP;
-            if (Player::mode() == Player::Mode::Roam && dislikeX - HIT * 0.5f >= start &&
-                MusicRows::shapeButton("player#dislike", (int) SvgIcon::Shape::ThumbsDown, "不喜欢这首", dislikeX, cy,
-                                       ICON_SIZE, UiTheme::textMuted(), UiTheme::textPrimary(), blocked)) {
-                Player::dislike();
+            std::vector<Tool> visible = sortDisplayOrder(chosen);
+            std::vector<Tool> folded;
+            for (Tool tool : available) {
+                if (!containsTool(visible, tool)) {
+                    folded.push_back(tool);
+                }
+            }
+            float firstVisibleX = end;
+            if (!visible.empty()) {
+                float x = end - rightExtent(toolBadge(visible.back(), song));
+                for (int i = (int) visible.size() - 1; i >= 0; i--) {
+                    drawInlineTool(visible[(size_t) i], song, x, cy, blocked);
+                    firstVisibleX = x;
+                    if (i > 0) {
+                        x -= stepFor(toolBadge(visible[(size_t) (i - 1)], song));
+                    }
+                }
+            }
+            float toggleX = visible.empty() ? end - HIT * 0.5f : firstVisibleX - TOOL_STEP;
+            if (containsTool(folded, Tool::Volume)) {
+                VolumePopup::setAnchor(toggleX, cy - HIT * 0.5f - 4.0f);
+            }
+            if (containsTool(folded, Tool::Together)) {
+                TogetherPanel::setAnchor(toggleX, cy - HIT * 0.5f - 4.0f);
+            }
+            overflowAnchorX = toggleX;
+            overflowAnchorBottom = cy - HIT * 0.5f - 6.0f;
+            overflowSong = song;
+            overflowItems = folded;
+            overflowFrame = NewUi::frameCounter;
+            float hitX = toggleX - HIT * 0.5f;
+            float hitY = cy - HIT * 0.5f;
+            bool hovered = !blocked && NewUi::hit(hitX, hitY, HIT, HIT);
+            float lit = UiState::motion("player#overflow#hover", hovered ? 1.0f : 0.0f, 20.0f);
+            float flip = UiState::motion("player#overflow#flip", overflowOpened ? 1.0f : 0.0f, 16.0f);
+            bool active = overflowOpened || overflowSubmenuOpen(folded);
+            uint32_t rest = active ? UiTheme::textPrimary() : UiTheme::textMuted();
+            SvgIcon::chevronFlip(flip, toggleX, cy, ICON_SIZE * 1.15f, UiRender::mix(rest, UiTheme::textPrimary(), lit));
+            if (containsTool(folded, Tool::Together) && Together::room().stage == Together::Stage::Live) {
+                UiRender::circle(toggleX + ICON_SIZE * 0.55f, cy - ICON_SIZE * 0.55f, 3.0f, UiTheme::textPrimary());
+            }
+            if (hovered) {
+                UiCursor::hand();
+                Page::tooltip(overflowOpened ? "收起" : "更多功能", hitX, hitY, HIT, HIT);
+            }
+            if (!blocked && NewUi::click(hitX, hitY, HIT, HIT)) {
+                UiSound::request(UiSound::TICK);
+                toggleOverflow();
             }
         }
 
@@ -606,7 +1081,19 @@ namespace PlayerBar {
         return docked() ? MainWindow::height() - DOCK_HEIGHT : MainWindow::height() - MARGIN - HEIGHT;
     }
 
+    void closeOverflow() {
+        if (!overflowOpened) {
+            return;
+        }
+        UiOverlays::close(&overflowLayer);
+        overflowOpened = false;
+        overflowClosedAt = ImGui::GetTime();
+    }
+
     void shield(bool active) {
+        if (!active || !visible()) {
+            closeOverflow();
+        }
         if (!active || !visible() || docked()) {
             Page::occlude(0.0f, 0.0f, 0.0f, 0.0f);
             return;
@@ -617,6 +1104,9 @@ namespace PlayerBar {
 
     void draw() {
         const MusicSearch::Song* song = Player::current();
+        if (song == nullptr) {
+            closeOverflow();
+        }
         bool blocked = false;
         if (docked()) {
             float x = 0.0f;
