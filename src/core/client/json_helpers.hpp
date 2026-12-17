@@ -7,6 +7,7 @@
 #include <nlohmann/json.hpp>
 
 #include <cstdlib>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -135,6 +136,94 @@ inline Result<nlohmann::json> parse_response_json(const HttpResponse &resp,
                       std::string(context), resp.status_code);
   }
   return doc;
+}
+
+inline double j_number(const nlohmann::json &obj, const char *key) {
+  if (!obj.is_object() || !obj.contains(key) || !obj[key].is_number()) {
+    return std::numeric_limits<double>::quiet_NaN();
+  }
+  return obj[key].get<double>();
+}
+
+inline std::optional<std::string> j_opt_str(const nlohmann::json &obj,
+                                            const char *key) {
+  if (!obj.is_object() || !obj.contains(key) || !obj[key].is_string()) {
+    return std::nullopt;
+  }
+  return obj[key].get<std::string>();
+}
+
+inline std::vector<double> j_number_array(const nlohmann::json &obj,
+                                          const char *key) {
+  std::vector<double> out;
+  if (!obj.is_object() || !obj.contains(key) || !obj[key].is_array()) {
+    return out;
+  }
+  for (const auto &el : obj[key]) {
+    out.push_back(el.is_number() ? el.get<double>()
+                                 : std::numeric_limits<double>::quiet_NaN());
+  }
+  return out;
+}
+
+inline std::optional<FeatureSpan> j_feature_span(const nlohmann::json &obj,
+                                                 const char *key) {
+  if (!obj.is_object() || !obj.contains(key) || !obj[key].is_object()) {
+    return std::nullopt;
+  }
+  FeatureSpan span{};
+  span.start = j_number(obj[key], "s");
+  span.end = j_number(obj[key], "e");
+  return span;
+}
+
+inline SongFeature parse_song_feature(const nlohmann::json &item) {
+  SongFeature f{};
+  if (!item.is_object()) {
+    return f;
+  }
+  f.song_id = j_i64(item, "songId", 0);
+  f.mode = j_opt_str(item, "mode");
+  f.genre = j_opt_str(item, "genre");
+  if (item.contains("genreIdList") && item["genreIdList"].is_array()) {
+    for (const auto &el : item["genreIdList"]) {
+      if (el.is_number_integer()) {
+        f.genre_ids.push_back(el.get<std::int64_t>());
+      }
+    }
+  }
+  f.bpm = j_number(item, "bpm");
+  f.rep_bpm = j_number(item, "repBpm");
+  f.version = j_int(item, "version", 0);
+  if (item.contains("paragraph") && item["paragraph"].is_array()) {
+    for (const auto &el : item["paragraph"]) {
+      FeatureParagraph p{};
+      p.start = j_number(el, "s");
+      p.end = j_number(el, "e");
+      p.label = j_str(el, "t");
+      p.confidence = j_double(el, "conf", 0.0);
+      f.paragraphs.push_back(p);
+    }
+  }
+  f.voice_time = j_feature_span(item, "voiceTime");
+  f.drum_time = j_feature_span(item, "drumTime");
+  f.bass_time = j_feature_span(item, "baseTime");
+  f.accompaniment_time = j_feature_span(item, "accTime");
+  f.silence_time = j_feature_span(item, "silenceTime");
+  f.start_accompaniment_energy = j_number_array(item, "startAccEnergy");
+  f.end_accompaniment_energy = j_number_array(item, "endAccEnergy");
+  f.start_spectrum = j_number_array(item, "startSpectrum");
+  f.end_spectrum = j_number_array(item, "endSpectrum");
+  if (item.contains("beat") && item["beat"].is_object()) {
+    const auto &b = item["beat"];
+    FeatureBeat beat{};
+    beat.beats_per_bar = j_number(b, "beatsPerBar");
+    beat.beat_first = j_number(b, "beatFirst");
+    beat.confidence = j_number(b, "conf");
+    beat.downbeats = j_opt_str(b, "downbeatCompressed");
+    f.beat = beat;
+  }
+  return f;
 }
 
 inline UserInfo parse_user_info(const nlohmann::json &u) {

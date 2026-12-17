@@ -66,6 +66,7 @@ if (MSVC)
 else ()
     target_compile_options(core PRIVATE -Wall -Wextra)
     set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/src/core/audio/fingerprint.cpp
+                                ${CMAKE_CURRENT_SOURCE_DIR}/src/core/audio/automix.cpp
             PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
 endif ()
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -549,6 +550,47 @@ struct SongChorus {
   std::int64_t song_id = 0;
   std::int64_t start_time_ms = 0;
   std::int64_t end_time_ms = 0;
+};
+
+struct FeatureSpan {
+  double start = std::numeric_limits<double>::quiet_NaN();
+  double end = std::numeric_limits<double>::quiet_NaN();
+};
+
+struct FeatureParagraph {
+  double start = std::numeric_limits<double>::quiet_NaN();
+  double end = std::numeric_limits<double>::quiet_NaN();
+  std::string label;
+  double confidence = 0.0;
+};
+
+struct FeatureBeat {
+  double beats_per_bar = std::numeric_limits<double>::quiet_NaN();
+  double beat_first = std::numeric_limits<double>::quiet_NaN();
+  double confidence = std::numeric_limits<double>::quiet_NaN();
+  std::optional<std::string> downbeats;
+};
+
+struct SongFeature {
+  std::int64_t song_id = 0;
+  double length_ms = std::numeric_limits<double>::quiet_NaN();
+  std::optional<std::string> mode;
+  std::optional<std::string> genre;
+  std::vector<std::int64_t> genre_ids;
+  double bpm = std::numeric_limits<double>::quiet_NaN();
+  double rep_bpm = std::numeric_limits<double>::quiet_NaN();
+  int version = 0;
+  std::vector<FeatureParagraph> paragraphs;
+  std::optional<FeatureSpan> voice_time;
+  std::optional<FeatureSpan> drum_time;
+  std::optional<FeatureSpan> bass_time;
+  std::optional<FeatureSpan> accompaniment_time;
+  std::optional<FeatureSpan> silence_time;
+  std::vector<double> start_accompaniment_energy;
+  std::vector<double> end_accompaniment_energy;
+  std::vector<double> start_spectrum;
+  std::vector<double> end_spectrum;
+  std::optional<FeatureBeat> beat;
 };
 
 struct SongWikiBlock {

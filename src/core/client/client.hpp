@@ -140,6 +140,8 @@ public:
   Result<std::vector<SongChorus>>
   get_songs_chorus(std::span<const std::int64_t> ids);
   Result<SongChorus> get_song_chorus(std::int64_t song_id);
+  Result<std::vector<SongFeature>>
+  get_song_features(std::span<const std::int64_t> ids);
   Result<SongWikiSummary> get_song_wiki_summary(std::int64_t song_id);
   Result<SongRedCount> get_song_red_count(std::int64_t song_id);
 

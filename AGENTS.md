@@ -45,13 +45,14 @@ flowchart TD
 | `src/core/crypto/kuwo_des.cpp` | 酷我音源解封所需的自定义 `DES` + Base64 编码实现 |
 | `src/core/crypto/encoding.cpp` | 标准/URL-Safe Base64、Hex、URL 编解码、`zlib-ng` Gzip/Zlib 压缩与 Gzip 解压 |
 | `src/core/audio/fingerprint.cpp` | 听歌识曲音频指纹：8 kHz 单声道 PCM 经 Hamming 窗 + KISS FFT 对数谱峰值提取，序列化后 Zlib 压缩 + AES-128-ECB 加密 + Base64，与网易云 `afp.wasm` 输出逐字节一致 |
+| `src/core/audio/automix.cpp` | 智能过渡（AutoMix）过渡方案计算：照网易云混合页 JS（webpack 模块 1366 `automixEffect`，非 App 内分支）逐项重写，按曲风、节奏、人声、氛围、伴奏、静音依次选策略，输出两首歌的音量曲线、高低通截止频率曲线、A 的变速曲线和 B 的起播点；非 MSVC 编译需 `-ffp-contract=off` 才与原版逐项一致 |
 | `src/core/crypto/ncm_crypto.cpp` | 网易云三大协议（`WEAPI`、`EAPI`、`XEAPI`）、公钥验签、`Watchman` 反作弊令牌、匿名登录 `deviceId` 编码 |
 | `src/core/cookie/cookie_jar.cpp` | 线程安全多路径 `CookieJar`（支持同 Cookie 名不同 `Path` 精确路由）及 `.yklcook` 加密持久化 |
 | `src/core/cookie/session_importer.cpp` | 零 SQLite 依赖直接读取运行中网易云桌面端 `Cookies`（SQLite3 B-Tree + `-wal` 日志帧合并 + DPAPI `LocalPrefs.json` + AES-256-GCM `v10`/`v20` 解密） |
 | `src/core/network/http_client.cpp` | 基于 `libcurl`（Windows 原生 Schannel TLS）的 HTTP 客户端，自动封装 `WEAPI`/`EAPI`/`XEAPI` 请求头、维护 `XEAPI` 动态会话（`x-encr-ssid` / `x-encr-sskey`）并自动解密 `e_r` 响应 |
 | `src/core/lyric/lyric_parser.cpp` | 原文 LRC + 翻译 + 罗马音 + YRC 逐字歌词融合解析、Levenshtein 对齐、间奏插入、CJK/拖长音标记与时间二分查找 |
 | `src/core/unblock/unblock_provider.cpp` | 无版权/灰歌三方音源回退（酷我 `convert_url3` / DES `convert_url2`、`GDStudio`、`Toubiec`） |
-| `src/core/client/ncm_client.cpp` | `CloudMusicClient` 核心：登录/扫码/Session 导入导出、歌曲详情/音质/副歌/百科/红心数/播放下载链接、推荐/私人 FM/榜单、歌词、基础搜索、签到、心动模式 |
+| `src/core/client/ncm_client.cpp` | `CloudMusicClient` 核心：登录/扫码/Session 导入导出、歌曲详情/音质/副歌/百科/红心数/音频特征（AutoMix 素材 `/api/song/feature/detail`）/播放下载链接、推荐/私人 FM/榜单、歌词、基础搜索、签到、心动模式 |
 | `src/core/client/ncm_client_catalog.cpp` | 歌单 CRUD 与广场分类、歌手详情/歌曲/专辑/MV/收藏、专辑详情/新碟/收藏、多类型 `cloudsearch`、新版评论 v2 与楼层回复 |
 | `src/core/client/ncm_client_features.cpp` | 音乐云盘（查询/匹配/删除/NOS 上传）、播客电台与声音、MV/Mlog 视频流、用户资料查询/编辑/头像上传/听歌排行、一起听房间全生命周期、听歌识曲、消息中心（私信/历史/卡片发送/收到评论/`@我` 艾特/通知/未读数） |
 

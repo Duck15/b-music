@@ -53,6 +53,8 @@ namespace Player {
     void setMuted(bool value);
     bool fade();
     void setFade(bool value);
+    bool automix();
+    void setAutomix(bool value);
     bool volumeBalance();
     void setVolumeBalance(bool value);
     std::vector<std::string> outputDevices();

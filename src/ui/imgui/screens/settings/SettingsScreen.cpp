@@ -303,6 +303,12 @@ namespace SettingsScreen {
             toggle(
                     "settings#balance", [] { return Player::volumeBalance(); },
                     [](bool on) { Player::setVolumeBalance(on); }, y, blocked);
+            y += Page::ROW_H;
+
+            Page::label("智能过渡", y);
+            toggle(
+                    "settings#automix", [] { return Player::automix(); }, [](bool on) { Player::setAutomix(on); }, y,
+                    blocked);
         }
 
         void roamRows(float y, bool blocked) {
@@ -799,7 +805,7 @@ namespace SettingsScreen {
                 case SECTION_ABOUT: AboutPage::draw(covered); break;
                 default:
                     groupPage("settings#playback", covered,
-                              {{"音质和设备", 2, outputRows}, {"效果", 2, effectRows}, {"漫游", 1, roamRows}});
+                              {{"音质和设备", 2, outputRows}, {"效果", 3, effectRows}, {"漫游", 1, roamRows}});
                     break;
             }
         }

@@ -8,8 +8,12 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstring>
+#include <limits>
+#include <memory>
 #include <mutex>
+#include <utility>
 #include <vector>
 
 namespace AudioOutput {
@@ -31,6 +35,291 @@ namespace AudioOutput {
         constexpr float PEAK_RELEASE = 3.0f;
         constexpr std::chrono::seconds DEVICE_IDLE{2};
         constexpr std::chrono::seconds REVIVE_GAP{2};
+        constexpr double STRETCH_FRAME_SECONDS = 0.04;
+        constexpr double STRETCH_REACH_SECONDS = 0.012;
+        constexpr double TEMPO_EPSILON = 1e-4;
+        constexpr double FILTER_Q = 0.7071067811865476;
+        constexpr double SILENT_LEVEL = 1e-4;
+        constexpr int SHAPE_BLOCK = 32;
+        constexpr double PI = 3.14159265358979323846;
+
+        double envelopeAt(const Envelope& envelope, double at, bool geometric) {
+            size_t count = std::min(envelope.times.size(), envelope.values.size());
+            if (count == 0) {
+                return 1.0;
+            }
+            if (at <= envelope.times[0]) {
+                return envelope.values[0];
+            }
+            if (at >= envelope.times[count - 1]) {
+                return envelope.values[count - 1];
+            }
+            auto end = envelope.times.begin() + (std::ptrdiff_t) count;
+            size_t upper = (size_t) (std::upper_bound(envelope.times.begin(), end, at) - envelope.times.begin());
+            size_t lower = upper - 1;
+            double span = envelope.times[upper] - envelope.times[lower];
+            double ratio = span > 0.0 ? (at - envelope.times[lower]) / span : 1.0;
+            double from = envelope.values[lower];
+            double to = envelope.values[upper];
+            if (geometric && from > 0.0 && to > 0.0) {
+                return from * std::pow(to / from, ratio);
+            }
+            return from + (to - from) * ratio;
+        }
+
+        bool covers(const Envelope& envelope, double at) {
+            size_t count = std::min(envelope.times.size(), envelope.values.size());
+            return count > 0 && at >= envelope.times[0] && at <= envelope.times[count - 1];
+        }
+
+        double tempoAt(const Envelope& envelope, double at) {
+            size_t count = std::min(envelope.times.size(), envelope.values.size());
+            if (count == 0 || at < envelope.times[0]) {
+                return 1.0;
+            }
+            double value = envelopeAt(envelope, at, false);
+            return std::isfinite(value) ? std::clamp(value, 0.5, 2.0) : 1.0;
+        }
+
+        class Stretch {
+        public:
+            void prepare(int rate) {
+                if (rate == configured || rate <= 0) {
+                    return;
+                }
+                configured = rate;
+                size = std::max(256, (int) std::lround(STRETCH_FRAME_SECONDS * rate)) & ~1;
+                hop = size / 2;
+                reach = std::max(16, (int) std::lround(STRETCH_REACH_SECONDS * rate));
+                window.resize((size_t) size);
+                for (int i = 0; i < size; i++) {
+                    window[(size_t) i] = (float) (0.5 - 0.5 * std::cos(2.0 * PI * i / size));
+                }
+                overlap.assign((size_t) hop * 2, 0.0f);
+                ready.assign((size_t) hop * 2, 0.0f);
+                input.reserve((size_t) (size * 3 + reach * 4) * 2);
+                reset();
+            }
+
+            void reset() {
+                input.clear();
+                readPos = 0.0;
+                previous = 0;
+                readyAt = 0;
+                readyFrames = 0;
+                primed = false;
+                running = false;
+            }
+
+            bool active() const {
+                return running;
+            }
+
+            double backlog() const {
+                if (!running) {
+                    return 0.0;
+                }
+                return (double) ((std::ptrdiff_t) (input.size() / 2) - previous - (std::ptrdiff_t) readyAt);
+            }
+
+            int render(MediaSession& session, float* out, int frames, double tempo, int rate) {
+                prepare(rate);
+                if (configured <= 0) {
+                    return session.pull(out, frames);
+                }
+                running = true;
+                int produced = 0;
+                while (produced < frames) {
+                    if (readyAt < readyFrames) {
+                        size_t take = std::min(readyFrames - readyAt, (size_t) (frames - produced));
+                        std::memcpy(out + (size_t) produced * 2, ready.data() + readyAt * 2, take * 2 * sizeof(float));
+                        readyAt += take;
+                        produced += (int) take;
+                        continue;
+                    }
+                    if (!step(session, tempo)) {
+                        break;
+                    }
+                }
+                return produced;
+            }
+
+        private:
+            bool fill(MediaSession& session, size_t need) {
+                size_t have = input.size() / 2;
+                while (have < need) {
+                    input.resize(need * 2);
+                    int got = session.pull(input.data() + have * 2, (int) (need - have));
+                    have += (size_t) std::max(got, 0);
+                    input.resize(have * 2);
+                    if (got <= 0) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+
+            double score(std::ptrdiff_t candidate, std::ptrdiff_t natural, int stride) const {
+                double cross = 0.0;
+                double energy = 0.0;
+                for (int i = 0; i < hop; i += stride) {
+                    size_t a = (size_t) (candidate + i) * 2;
+                    size_t b = (size_t) (natural + i) * 2;
+                    float left = input[a] + input[a + 1];
+                    float right = input[b] + input[b + 1];
+                    cross += (double) left * right;
+                    energy += (double) left * left;
+                }
+                return cross / std::sqrt(energy + 1e-9);
+            }
+
+            std::ptrdiff_t search(std::ptrdiff_t base) const {
+                std::ptrdiff_t natural = previous + hop;
+                std::ptrdiff_t low = std::max<std::ptrdiff_t>(0, base - reach);
+                std::ptrdiff_t high = base + reach;
+                std::ptrdiff_t best = std::clamp(natural, low, high);
+                double top = -std::numeric_limits<double>::infinity();
+                for (std::ptrdiff_t candidate = low; candidate <= high; candidate += 4) {
+                    double value = score(candidate, natural, 4);
+                    if (value > top) {
+                        top = value;
+                        best = candidate;
+                    }
+                }
+                std::ptrdiff_t from = std::max(low, best - 3);
+                std::ptrdiff_t to = std::min(high, best + 3);
+                top = -std::numeric_limits<double>::infinity();
+                for (std::ptrdiff_t candidate = from; candidate <= to; candidate++) {
+                    double value = score(candidate, natural, 2);
+                    if (value > top) {
+                        top = value;
+                        best = candidate;
+                    }
+                }
+                return best;
+            }
+
+            bool step(MediaSession& session, double tempo) {
+                std::ptrdiff_t base = (std::ptrdiff_t) readPos;
+                size_t need = (size_t) size;
+                if (primed) {
+                    need = (size_t) std::max(base + reach + size, previous + size);
+                }
+                if (!fill(session, need)) {
+                    return false;
+                }
+                std::ptrdiff_t chosen = 0;
+                if (!primed) {
+                    for (int i = 0; i < hop; i++) {
+                        overlap[(size_t) i * 2] = input[(size_t) i * 2] * window[(size_t) (i + hop)];
+                        overlap[(size_t) i * 2 + 1] = input[(size_t) i * 2 + 1] * window[(size_t) (i + hop)];
+                    }
+                    primed = true;
+                } else {
+                    chosen = search(base);
+                }
+                for (int i = 0; i < hop; i++) {
+                    size_t now = (size_t) (chosen + i) * 2;
+                    size_t later = (size_t) (chosen + hop + i) * 2;
+                    float rise = window[(size_t) i];
+                    float fall = window[(size_t) (i + hop)];
+                    ready[(size_t) i * 2] = overlap[(size_t) i * 2] + input[now] * rise;
+                    ready[(size_t) i * 2 + 1] = overlap[(size_t) i * 2 + 1] + input[now + 1] * rise;
+                    overlap[(size_t) i * 2] = input[later] * fall;
+                    overlap[(size_t) i * 2 + 1] = input[later + 1] * fall;
+                }
+                readyAt = 0;
+                readyFrames = (size_t) hop;
+                previous = chosen;
+                readPos += hop * tempo;
+                std::ptrdiff_t floor = (std::ptrdiff_t) readPos;
+                std::ptrdiff_t keep = std::min(std::max<std::ptrdiff_t>(0, floor - reach), previous + hop);
+                if (keep > 0) {
+                    input.erase(input.begin(), input.begin() + keep * 2);
+                    readPos -= (double) keep;
+                    previous -= keep;
+                }
+                return true;
+            }
+
+            int configured = 0;
+            int size = 0;
+            int hop = 0;
+            int reach = 0;
+            std::vector<float> window;
+            std::vector<float> input;
+            std::vector<float> overlap;
+            std::vector<float> ready;
+            double readPos = 0.0;
+            std::ptrdiff_t previous = 0;
+            size_t readyAt = 0;
+            size_t readyFrames = 0;
+            bool primed = false;
+            bool running = false;
+        };
+
+        struct Biquad {
+            float b0 = 1.0f;
+            float b1 = 0.0f;
+            float b2 = 0.0f;
+            float a1 = 0.0f;
+            float a2 = 0.0f;
+            float state[2][2] = {};
+            bool on = false;
+
+            void reset() {
+                std::memset(state, 0, sizeof(state));
+                on = false;
+            }
+
+            void tune(Filter type, double cutoff, double rate) {
+                double frequency = std::clamp(cutoff, 10.0, rate * 0.49);
+                double omega = 2.0 * PI * frequency / rate;
+                double cosine = std::cos(omega);
+                double alpha = std::sin(omega) / (2.0 * FILTER_Q);
+                double norm = 1.0 + alpha;
+                double edge = type == Filter::HighPass ? (1.0 + cosine) : (1.0 - cosine);
+                b0 = (float) (edge * 0.5 / norm);
+                b1 = (float) ((type == Filter::HighPass ? -edge : edge) / norm);
+                b2 = b0;
+                a1 = (float) (-2.0 * cosine / norm);
+                a2 = (float) ((1.0 - alpha) / norm);
+                on = true;
+            }
+
+            void run(float* samples, int frames) {
+                for (int i = 0; i < frames; i++) {
+                    for (int channel = 0; channel < 2; channel++) {
+                        float x = samples[i * 2 + channel];
+                        float y = b0 * x + state[channel][0];
+                        state[channel][0] = b1 * x - a1 * y + state[channel][1];
+                        state[channel][1] = b2 * x - a2 * y;
+                        samples[i * 2 + channel] = y;
+                    }
+                }
+            }
+        };
+
+        struct Lane {
+            Shape shape;
+            bool shaped = false;
+            Stretch stretch;
+            Biquad filter;
+
+            void reset() {
+                shape = {};
+                shaped = false;
+                stretch.reset();
+                filter.reset();
+            }
+
+            void assign(Shape value, int rate) {
+                reset();
+                shape = std::move(value);
+                shaped = true;
+                stretch.prepare(rate);
+            }
+        };
 
         struct DeviceEntry {
             std::string name;
@@ -63,8 +352,138 @@ namespace AudioOutput {
         std::vector<float> tail;
         size_t tailFrames = 0;
         size_t tailAt = 0;
+        Lane leadLane;
+        std::shared_ptr<MediaSession> incoming;
+        Lane incomingLane;
+        double incomingAt = 0.0;
+        bool incomingLive = false;
+        std::shared_ptr<MediaSession> outgoing;
+        Lane outgoingLane;
+        bool outgoingDone = false;
+        std::vector<float> spare;
 
         void render(ma_device* target, void* output, const void* input, ma_uint32 frameCount);
+
+        double lanePosition(const MediaSession& session, const Lane& lane, double rate) {
+            return session.position() * 1000.0 - lane.stretch.backlog() * 1000.0 / rate;
+        }
+
+        void applyShape(Lane& lane, float* samples, int frames, double before, double after, double rate) {
+            double span = after - before;
+            bool volume = !lane.shape.volume.times.empty();
+            for (int start = 0; start < frames; start += SHAPE_BLOCK) {
+                int count = std::min(SHAPE_BLOCK, frames - start);
+                double from = before + span * start / frames;
+                double to = before + span * (start + count) / frames;
+                float* block = samples + (size_t) start * 2;
+                if (lane.shape.filter != Filter::None && covers(lane.shape.cutoff, from)) {
+                    lane.filter.tune(lane.shape.filter, envelopeAt(lane.shape.cutoff, from, true), rate);
+                    lane.filter.run(block, count);
+                } else if (lane.filter.on) {
+                    lane.filter.reset();
+                }
+                if (!volume) {
+                    continue;
+                }
+                float first = (float) envelopeAt(lane.shape.volume, from, false);
+                float last = (float) envelopeAt(lane.shape.volume, to, false);
+                for (int i = 0; i < count; i++) {
+                    float level = first + (last - first) * (float) i / (float) count;
+                    block[i * 2] *= level;
+                    block[i * 2 + 1] *= level;
+                }
+            }
+        }
+
+        int renderLane(MediaSession& session, Lane& lane, float* target, int frames, double rate) {
+            double before = lanePosition(session, lane, rate);
+            double tempo = lane.shaped ? tempoAt(lane.shape.tempo, before) : 1.0;
+            int got = 0;
+            if (lane.stretch.active() || std::fabs(tempo - 1.0) > TEMPO_EPSILON) {
+                got = lane.stretch.render(session, target, frames, tempo, (int) rate);
+            } else {
+                got = session.pull(target, frames);
+            }
+            if (got <= 0) {
+                return 0;
+            }
+            if (lane.shaped) {
+                applyShape(lane, target, got, before, lanePosition(session, lane, rate), rate);
+            }
+            return got;
+        }
+
+        bool silenced(const Lane& lane, double at) {
+            const Envelope& volume = lane.shape.volume;
+            size_t count = std::min(volume.times.size(), volume.values.size());
+            return lane.shaped && count > 0 && at >= volume.times[count - 1] &&
+                    volume.values[count - 1] <= SILENT_LEVEL;
+        }
+
+        bool layered() {
+            return leadLane.shaped || incoming || outgoing;
+        }
+
+        int mix(MediaSession& lead, float* out, int frames, double rate) {
+            if (spare.size() < (size_t) frames * 2) {
+                spare.resize((size_t) frames * 2);
+            }
+            double before = lanePosition(lead, leadLane, rate);
+            int produced = renderLane(lead, leadLane, out, frames, rate);
+            double after = lanePosition(lead, leadLane, rate);
+            if (incoming) {
+                int offset = incomingLive ? 0 : -1;
+                if (!incomingLive && after >= incomingAt) {
+                    incomingLive = true;
+                    double span = after - before;
+                    double share = span > 0.0 ? (incomingAt - before) / span : 0.0;
+                    offset = std::clamp((int) std::lround(share * produced), 0, frames);
+                }
+                if (offset >= 0 && offset < frames) {
+                    int extra = renderLane(*incoming, incomingLane, spare.data(), frames - offset, rate);
+                    for (int i = 0; i < extra * 2; i++) {
+                        out[(size_t) offset * 2 + (size_t) i] += spare[(size_t) i];
+                    }
+                    produced = std::max(produced, offset + extra);
+                }
+            }
+            if (outgoing && !outgoingDone) {
+                int extra = renderLane(*outgoing, outgoingLane, spare.data(), frames, rate);
+                for (int i = 0; i < extra * 2; i++) {
+                    out[i] += spare[(size_t) i];
+                }
+                produced = std::max(produced, extra);
+                bool drained = extra < frames && (outgoing->ended() || outgoing->failed());
+                if (drained || silenced(outgoingLane, lanePosition(*outgoing, outgoingLane, rate))) {
+                    outgoingDone = true;
+                }
+            }
+            return produced;
+        }
+
+        int takeTail(MediaSession& session, Lane& lane, float* target, int frames, double rate) {
+            float level = 1.0f;
+            if (lane.shaped && !lane.shape.volume.times.empty()) {
+                level = (float) envelopeAt(lane.shape.volume, lanePosition(session, lane, rate), false);
+            }
+            int got = std::max(session.pull(target, frames), 0);
+            for (int i = 0; i < got * 2; i++) {
+                target[i] *= level;
+            }
+            return got;
+        }
+
+        void clearBlend(std::shared_ptr<MediaSession>& next, std::shared_ptr<MediaSession>& previous) {
+            next = std::move(incoming);
+            previous = std::move(outgoing);
+            incoming.reset();
+            outgoing.reset();
+            incomingLive = false;
+            outgoingDone = false;
+            leadLane.reset();
+            incomingLane.reset();
+            outgoingLane.reset();
+        }
 
         bool ensureContext() {
             if (contextReady) {
@@ -190,8 +609,25 @@ namespace AudioOutput {
             if (frames <= 0) {
                 return;
             }
-            tail.resize((size_t) frames * 2);
-            int got = session->pull(tail.data(), frames);
+            tail.assign((size_t) frames * 2, 0.0f);
+            double rate = (double) audioDevice.sampleRate;
+            int got = takeTail(*session, leadLane, tail.data(), frames, rate);
+            if (spare.size() < (size_t) frames * 2) {
+                spare.resize((size_t) frames * 2);
+            }
+            MediaSession* layers[2] = {incomingLive ? incoming.get() : nullptr,
+                                       outgoingDone ? nullptr : outgoing.get()};
+            Lane* lanes[2] = {&incomingLane, &outgoingLane};
+            for (int layer = 0; layer < 2; layer++) {
+                if (layers[layer] == nullptr) {
+                    continue;
+                }
+                int extra = takeTail(*layers[layer], *lanes[layer], spare.data(), frames, rate);
+                for (int i = 0; i < extra * 2; i++) {
+                    tail[(size_t) i] += spare[(size_t) i];
+                }
+                got = std::max(got, extra);
+            }
             if (got <= 0) {
                 return;
             }
@@ -245,7 +681,9 @@ namespace AudioOutput {
             float wanted = session != nullptr && !session->paused() ? 1.0f : 0.0f;
             int pulled = 0;
             if (session != nullptr && (wanted > 0.0f || gain > 0.0001f)) {
-                pulled = session->pull(samples, (int) frameCount);
+                double frameRate = target->sampleRate > 0 ? (double) target->sampleRate : 48000.0;
+                pulled = layered() ? mix(*session, samples, (int) frameCount, frameRate)
+                                   : session->pull(samples, (int) frameCount);
             }
             AudioPulse::feed(samples, (int) frameCount, (int) target->sampleRate);
             float rate = target->sampleRate > 0 ? (float) target->sampleRate : 48000.0f;
@@ -315,7 +753,10 @@ namespace AudioOutput {
         deviceCacheValid = false;
         pinnedRate = 0;
         AudioPulse::clear();
+        std::shared_ptr<MediaSession> next;
+        std::shared_ptr<MediaSession> previous;
         std::lock_guard<std::mutex> guard(sourceLock);
+        clearBlend(next, previous);
         source.reset();
         tailFrames = 0;
         tailAt = 0;
@@ -340,6 +781,8 @@ namespace AudioOutput {
 
     void attach(std::shared_ptr<MediaSession> session) {
         std::shared_ptr<MediaSession> previous;
+        std::shared_ptr<MediaSession> next;
+        std::shared_ptr<MediaSession> fading;
         {
             std::lock_guard<std::mutex> guard(sourceLock);
             if (source == session) {
@@ -348,6 +791,7 @@ namespace AudioOutput {
             if (source) {
                 keepTail(source.get());
             }
+            clearBlend(next, fading);
             previous = std::move(source);
             source = std::move(session);
             resetLevels();
@@ -356,15 +800,76 @@ namespace AudioOutput {
 
     void detach(const MediaSession* session) {
         std::shared_ptr<MediaSession> previous;
+        std::shared_ptr<MediaSession> next;
+        std::shared_ptr<MediaSession> fading;
         {
             std::lock_guard<std::mutex> guard(sourceLock);
             if (source.get() != session) {
                 return;
             }
             keepTail(source.get());
+            clearBlend(next, fading);
             previous = std::move(source);
             resetLevels();
         }
+    }
+
+    void blend(std::shared_ptr<MediaSession> next, double startMs, Shape outgoingShape, Shape incomingShape) {
+        std::shared_ptr<MediaSession> previous;
+        int rate = ready ? (int) audioDevice.sampleRate : 48000;
+        std::lock_guard<std::mutex> guard(sourceLock);
+        if (!source || !next) {
+            return;
+        }
+        previous = std::move(incoming);
+        incoming = std::move(next);
+        incomingAt = startMs;
+        incomingLive = false;
+        leadLane.assign(std::move(outgoingShape), rate);
+        incomingLane.assign(std::move(incomingShape), rate);
+        if (spare.size() < (size_t) rate * 2) {
+            spare.resize((size_t) rate * 2);
+        }
+    }
+
+    bool blending() {
+        std::lock_guard<std::mutex> guard(sourceLock);
+        return incoming && incomingLive;
+    }
+
+    void handover() {
+        std::shared_ptr<MediaSession> previous;
+        std::lock_guard<std::mutex> guard(sourceLock);
+        if (!incoming) {
+            return;
+        }
+        previous = std::move(outgoing);
+        outgoing = std::move(source);
+        std::swap(outgoingLane, leadLane);
+        std::swap(leadLane, incomingLane);
+        incomingLane.reset();
+        outgoingDone = false;
+        source = std::move(incoming);
+        incoming.reset();
+        incomingLive = false;
+    }
+
+    void unblend() {
+        std::shared_ptr<MediaSession> next;
+        std::shared_ptr<MediaSession> previous;
+        std::lock_guard<std::mutex> guard(sourceLock);
+        clearBlend(next, previous);
+    }
+
+    bool faded() {
+        std::shared_ptr<MediaSession> previous;
+        std::lock_guard<std::mutex> guard(sourceLock);
+        if (outgoing && outgoingDone) {
+            previous = std::move(outgoing);
+            outgoing.reset();
+            outgoingLane.reset();
+        }
+        return !outgoing;
     }
 
     void setVolume(float value) {

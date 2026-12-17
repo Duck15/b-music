@@ -669,6 +669,42 @@ CloudMusicClient::get_songs_chorus(std::span<const std::int64_t> ids) {
   return out;
 }
 
+Result<std::vector<SongFeature>>
+CloudMusicClient::get_song_features(std::span<const std::int64_t> ids) {
+  if (ids.empty()) {
+    return std::vector<SongFeature>{};
+  }
+  nlohmann::json arr = nlohmann::json::array();
+  for (std::int64_t id : ids) {
+    nlohmann::json one;
+    one["id"] = id;
+    arr.push_back(one);
+  }
+  nlohmann::json data;
+  data["c"] = arr.dump();
+
+  const auto opts = make_endpoint_options("/api/song/feature/detail",
+                                          data.dump(), default_crypto_, false);
+  BMN_TRY_ASSIGN(const auto resp, http_.api_request(opts));
+  BMN_TRY_ASSIGN(const auto doc,
+                 parse_response_json(resp, "get_song_features"));
+  const int code = j_int(doc, "code", -1);
+  if (code != 200) {
+    return make_error(Errc::ApiError,
+                      j_str(doc, "message", "Song feature request failed"),
+                      resp.body, code);
+  }
+  std::vector<SongFeature> out;
+  if (doc.contains("data") && doc["data"].is_array()) {
+    for (const auto &item : doc["data"]) {
+      if (item.is_object()) {
+        out.push_back(parse_song_feature(item));
+      }
+    }
+  }
+  return out;
+}
+
 Result<SongChorus> CloudMusicClient::get_song_chorus(std::int64_t song_id) {
   const std::int64_t single[1] = {song_id};
   BMN_TRY_ASSIGN(auto list, get_songs_chorus(single));
