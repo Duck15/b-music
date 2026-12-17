@@ -33,7 +33,12 @@ namespace {
 }
 
 ContextMenu::ContextMenu(const std::string& id)
-    : Widget(id), openChild(-1), minWidth(120.0f), drawn(false), scrollTarget(0.0f), scrollShown(0.0f) {}
+    : Widget(id),
+      openChild(-1),
+      minWidth(120.0f),
+      drawn(false),
+      scrollTarget(0.0f),
+      scrollShown(0.0f) {}
 
 ContextMenu& ContextMenu::fill(const MenuItems& next) {
     if (next.size() != items.size()) {
@@ -109,15 +114,6 @@ bool ContextMenu::scroll(float mx, float my, double amount) {
         if (limit > 0.5f) {
             scrollTarget = std::clamp(scrollTarget - (float) amount * ROW_H * 1.5f, 0.0f, limit);
             UiState::keepAnimating();
-            return true;
-        }
-        if (openChild >= 0 && child != nullptr) {
-            float childLimit = child->maxScroll();
-            if (childLimit > 0.5f) {
-                child->scrollTarget = std::clamp(child->scrollTarget - (float) amount * ROW_H * 1.5f, 0.0f, childLimit);
-                UiState::keepAnimating();
-                return true;
-            }
         }
         return true;
     }

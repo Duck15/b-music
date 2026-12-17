@@ -21,6 +21,7 @@
 #include <numeric>
 #include <random>
 #include <string_view>
+#include <unordered_set>
 
 namespace Player {
 
@@ -1119,9 +1120,40 @@ namespace Player {
             play(songs, 0);
             return;
         }
+        auto keyOf = [](const MusicSearch::Song& song) {
+            if (song.id > 0) {
+                return "i" + std::to_string(song.id) + "|" + song.file;
+            }
+            return song.file.empty() ? std::string() : "f|" + song.file;
+        };
+        std::string playing = keyOf(list[at]);
+        std::unordered_set<std::string> keys;
+        std::vector<MusicSearch::Song> adding;
+        for (const MusicSearch::Song& song : songs) {
+            std::string key = keyOf(song);
+            if (key.empty()) {
+                adding.push_back(song);
+            } else if (key != playing && keys.insert(key).second) {
+                adding.push_back(song);
+            }
+        }
+        for (size_t i = list.size(); i-- > 0;) {
+            if (i == at || keys.count(keyOf(list[i])) == 0) {
+                continue;
+            }
+            list.erase(list.begin() + (std::ptrdiff_t) i);
+            if (i < at) {
+                at--;
+            }
+            dropOrder(i);
+        }
+        if (adding.empty()) {
+            saveQueue();
+            return;
+        }
         size_t where = std::min(at + 1, list.size());
-        list.insert(list.begin() + (std::ptrdiff_t) where, songs.begin(), songs.end());
-        spliceOrder(where, songs.size());
+        list.insert(list.begin() + (std::ptrdiff_t) where, adding.begin(), adding.end());
+        spliceOrder(where, adding.size());
         saveQueue();
     }
 
